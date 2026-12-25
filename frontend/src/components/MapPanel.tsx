@@ -239,7 +239,7 @@ function RouteCard({
       </div>
       {pinned && tickets.length > 1 && tickets.map((ticket, index) => (
         <a key={index} className="primary-button wide" href={ticket.link} target="_blank" rel="noopener noreferrer"
-          title={ticket.fromHome ? `Live prices for the flight from ${home?.name}, there and back on the same days` : undefined}>
+          title={ticket.fromHome ? `Live prices for the flight from ${home?.name}, on the day it should leave` : undefined}>
           Check ticket {index + 1}: {ticket.fromHome && home ? home.name : ticket.origin} → {ticket.destination}
           <Icon name="open_in_new" size={17} />
         </a>

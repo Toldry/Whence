@@ -262,11 +262,17 @@ function GroundExplanation() {
           <tr><th>Under 45 km</th><td>Airport transfer, about €9 and 50 min</td></tr>
           <tr><th>Under 220 km</th><td>Bus, €6 + €0.07/km, at about 65 km/h</td></tr>
           <tr><th>Under 1,150 km</th><td>Train, €14 + €0.105/km, at about 115 km/h. Britain to the
-            mainland goes by Channel Tunnel up to 800 km, with €30 added.</td></tr>
-          <tr><th>Farther, or over sea</th><td>A short flight, €48 + €0.045/km, plus about 2½ h
-            of airport time. Across the Atlantic it starts at €290.</td></tr>
+            mainland goes by Channel Tunnel up to 800 km, with €30 added. Outside Europe, a coach up to
+            700 km instead.</td></tr>
+          <tr><th>Farther, or over sea</th><td>A flight. See below.</td></tr>
         </tbody>
       </table>
+      <p><strong>Flights from home.</strong> Whence looks up cached fares from your home city to every
+        airport and takes the cheapest that leaves up to 3 days early and should land at least 3 hours before
+        the next flight. Only flights under 5 hours may leave the same day, as fares carry no times. If it lands
+        at another airport in the same city, the transfer across is added. With no such fare, it uses this
+        route’s cheapest cached day plus 25%, or else the typical fare for the distance from your part of the
+        world. Those are estimates and marked ~, and so is the way back of a round trip.</p>
       <p><strong>Who pays.</strong> Prices are per adult and one way. Round trips count twice, children
         count at 60% and infants travel free. Cabin class does not change the ground cost.</p>
       <p><strong>What it leaves out.</strong> These are rules of thumb, not timetables or real fares. They

@@ -104,7 +104,7 @@ export function ResultsList({
               <Icon name="warning" className="warning-icon" />
               <span>
                 <strong>{estimatedCount === rows.length ? 'Every total' : `${estimatedCount} of ${rows.length} totals`} {estimatedCount === 1 ? 'guesses' : 'guess'} the
-                  flight from {s.home.name}</strong> from distance, not a real fare. Marked ~, they can be far too low.
+                  flight from {s.home.name}</strong>: no cached fare fits the day. Marked ~, they can be far too low.
               </span>
             </div>
           )}
@@ -160,7 +160,7 @@ export function ResultsList({
                     )}
                     {warnings.estimatedHomeFlight && (
                       <div className="row-warning" title={ESTIMATE_WARNING}>
-                        <Icon name="warning" size={15} />Flight from {s.home.name} is a rough estimate
+                        <Icon name="warning" size={15} />Flight from {s.home.name} is an estimate
                       </div>
                     )}
                     {warnings.checkedBag === 'unpriced' && (
@@ -255,8 +255,9 @@ export function ResultsList({
   );
 }
 
-export const ESTIMATE_WARNING = 'There is no cached fare for the flight from your home city, so Whence '
-  + 'estimates it from the distance. Real fares on thin or indirect routes can cost far more: check its live price.';
+export const ESTIMATE_WARNING = 'No cached fare for the flight from your home city leaves on a day that connects '
+  + '(and none ever covers the way back of a round trip), so Whence estimates it from cached fares on other days, '
+  + 'or else from the distance. Real fares on thin or indirect routes can cost far more: check its live price.';
 
 export const UNPRICED_BAG_WARNING = 'This fare doesn’t include a checked bag, and we have no typical fee for '
   + 'this airline, so the price leaves the bag out. Check the airline’s bag price.';

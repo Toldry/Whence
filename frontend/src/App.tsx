@@ -11,6 +11,7 @@ import {
   STALE_LIST_HOURS, type Direction, type FareSet, type ResultContext, type ResultFilters,
 } from './lib/results';
 import { useFareSearch, type FareSearch } from './lib/useFareSearch';
+import { homeSearchMonths, indexHomeFares } from './lib/homeFlight';
 import { departWindow, END_OF_SPAN, initialState, searchMonths, scopeFromState, upcomingMonths, type AppState, type PopoverKey, type StatePatch, type Store } from './state';
 import { TIERS } from './theme';
 import { FilterBar, type FilterRanges } from './components/FilterBar';
@@ -85,6 +86,13 @@ export function App() {
     ? { direction: 'outbound', query: { ...trip, origin: fixed.iata } }
     : { direction: 'inbound', query: { ...trip, destination: fixed.iata } };
   const search = useFareSearch(fareSearch);
+  // Cached fares from home price the flight to each departure airport, where they reach it.
+  const homeSearch = homeFareSearch(s, departDays, fixed ? fixed.iata : null);
+  const homeFareStatus = useFareSearch(homeSearch);
+  const homeFares = useMemo(
+    () => (homeFareStatus.loading ? null : indexHomeFares(homeFareStatus.response)),
+    [homeFareStatus.loading, homeFareStatus.response],
+  );
   const loading = search.loading;
   const anchor: SearchAnchor | null = fixed
     ? { direction: s.direction, name: fixed.city, iata: fixed.iata, lat: fixed.lat, lon: fixed.lon }
@@ -106,9 +114,10 @@ export function App() {
     travellers: { adults: s.adults, children: s.children, infants: s.infants },
     home: s.includeGround ? s.home : null,
     bags: { cabin: s.bagCabin, checked: s.bagChecked },
+    homeFares,
     now,
   }), [s.direction, response, s.destination, s.trip, s.cabin, s.adults, s.children, s.infants,
-    s.includeGround, s.home, s.bagCabin, s.bagChecked, now]);
+    s.includeGround, s.home, s.bagCabin, s.bagChecked, homeFares, now]);
 
   const filters: ResultFilters = {
     scope: scopeFromState(outbound ? s.toArea : s.from), stops: s.stops, maxPrice: s.maxPrice,
@@ -194,6 +203,28 @@ export function App() {
       {s.popover && s.popover !== 'place' && <div className="popover-scrim" onClick={store.closePopover} />}
     </div>
   );
+}
+
+/**
+ * One way from home to everywhere, over the months the fares can leave in plus the days
+ * before them. Null when getting to the airport is off or home has no city code.
+ */
+function homeFareSearch(
+  s: AppState, departDays: { from: string; to: string } | null, fixedIata: string | null,
+): FareSearch | null {
+  if (!s.includeGround || !s.home.iata || !fixedIata || s.home.iata === fixedIata) return null;
+  const lastMonth = s.monthTo > s.month ? s.monthTo : s.month;
+  const first = s.dateMode === 'exact' ? s.depart : departDays?.from ?? `${s.month}-01`;
+  const last = s.dateMode === 'exact' ? s.depart : departDays?.to ?? `${lastMonth}-28`;
+  if (!first || !last) return null;
+  const { month, monthTo } = homeSearchMonths(first, last);
+  return {
+    direction: 'outbound',
+    query: {
+      origin: s.home.iata, trip: 'oneway', dateMode: 'flex', month, ...(monthTo > month ? { monthTo } : {}),
+      flexKind: 'week', length: 1, depart: '', returnDate: '',
+    },
+  };
 }
 
 /** Airports to suggest flying from: the ones closest to home, one per city. */
