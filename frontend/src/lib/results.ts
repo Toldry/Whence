@@ -7,6 +7,7 @@
 import type { AirportInfo, Fare, FareBaggage, InboundResponse, TripType } from '../api/types';
 import { distanceKm, estimateFlightMinutes, estimateGround, type GroundEstimate, type LatLon } from '../data/geo';
 import type { HomeCity } from '../data/places';
+import { formulaHomeFlight, pickHomeFlight, type HomeFareIndex, type HomeFlightPick } from './homeFlight';
 import { countryCodeOf, regionsOfCountry } from '../data/regions';
 
 export type OriginScope =
@@ -84,6 +85,8 @@ export interface ResultContext {
   home: HomeCity | null;
   /** Bags to price in; absent means none. */
   bags?: BagChoice;
+  /** Cached fares from home (indexHomeFares); absent or null prices that flight by formula. */
+  homeFares?: HomeFareIndex | null;
   now: number;
 }
 
@@ -114,6 +117,8 @@ export interface FareOption {
 
 export interface ResultRow extends FareOption {
   ground: GroundEstimate | null;
+  /** How the flight from home is priced, when getting to the airport is a flight. */
+  homeFlight: HomeFlightPick | null;
   /** Ground cost for the whole party, both ways on round trips, EUR. */
   groundCost: number;
   /** Typical fees for the chosen bags on the flight from home, whole party, EUR; 0 otherwise. */
@@ -264,21 +269,40 @@ interface GroundPart {
   ground: GroundEstimate | null;
   groundCost: number;
   groundBagCost: number;
+  homeFlight: HomeFlightPick | null;
 }
 
 /**
  * Getting to `airport` from the home city for the whole party, both ways on round trips,
- * and, when that is a flight, typical fees for the chosen bags on it.
+ * and, when that is a flight, typical fees for the chosen bags on it. A flight is priced
+ * from the search from home when it has the city, else by the distance formula.
  */
-function groundFor(ctx: ResultContext, airport: AirportInfo): GroundPart {
-  if (!ctx.home) return { ground: null, groundCost: 0, groundBagCost: 0 };
-  const ground = estimateGround(ctx.home, airport);
-  const bagLines = homeFlightBagLines(ground, ctx.bags ?? NO_BAGS, ctx.cabin, ctx.travellers, ctx.trip);
-  return {
-    ground,
-    groundCost: ground.cost * (ctx.trip === 'round' ? 2 : 1) * groundPassengerFactor(ctx.travellers),
-    groundBagCost: bagLines.reduce((sum, line) => sum + line.cost, 0),
+function groundFor(ctx: ResultContext, airport: AirportInfo, departDate: string): GroundPart {
+  if (!ctx.home) return { ground: null, groundCost: 0, groundBagCost: 0, homeFlight: null };
+  const estimate = estimateGround(ctx.home, airport);
+  const round = ctx.trip === 'round';
+  const bagLines = homeFlightBagLines(estimate, ctx.bags ?? NO_BAGS, ctx.cabin, ctx.travellers, ctx.trip);
+  const groundBagCost = bagLines.reduce((sum, line) => sum + line.cost, 0);
+  if (estimate.mode !== 'flight') {
+    return {
+      ground: estimate, groundBagCost, homeFlight: null,
+      groundCost: estimate.cost * (round ? 2 : 1) * groundPassengerFactor(ctx.travellers),
+    };
+  }
+  const homeFlight = (ctx.homeFares && pickHomeFlight(ctx.homeFares, ctx.home, airport, departDate))
+    ?? formulaHomeFlight(estimate, airport, departDate);
+  const transfer = homeFlight.transfer;
+  const flights = (homeFlight.price + (round ? homeFlight.returnPrice : 0)) * passengerFactor(ctx.travellers);
+  const transfers = (transfer?.cost ?? 0) * (round ? 2 : 1) * groundPassengerFactor(ctx.travellers);
+  const ground: GroundEstimate = {
+    ...estimate,
+    cost: homeFlight.price,
+    minutes: homeFlight.minutes + (transfer?.minutes ?? 0),
+    basis: homeFlight.basis,
+    // The way back of a round trip is always estimated.
+    fromFare: homeFlight.basis === 'fare' && !round,
   };
+  return { ground, groundCost: flights + transfers, groundBagCost, homeFlight };
 }
 
 /**
@@ -294,9 +318,11 @@ export function computeRows(ctx: ResultContext, filters: ResultFilters): ResultR
   const byPlace = new Map<string, FareOption[]>();
   const groundByDeparture = new Map<string, GroundPart>();
   const groundOf = (option: FareOption) => {
-    const iata = option.departure.iata;
-    if (!groundByDeparture.has(iata)) groundByDeparture.set(iata, groundFor(ctx, option.departure));
-    return groundByDeparture.get(iata)!;
+    // The flight from home depends on the day too.
+    const day = option.fare.departure_at.slice(0, 10);
+    const key = `${option.departure.iata}|${day}`;
+    if (!groundByDeparture.has(key)) groundByDeparture.set(key, groundFor(ctx, option.departure, day));
+    return groundByDeparture.get(key)!;
   };
   const doorToDoor = (option: FareOption) => {
     const { groundCost, groundBagCost } = groundOf(option);
@@ -324,9 +350,12 @@ export function computeRows(ctx: ResultContext, filters: ResultFilters): ResultR
     options.sort((a, b) => doorToDoor(a) - doorToDoor(b));
     const best = options[0];
     const nonstopAlternative = best.fare.transfers > 0 ? options.find(o => o.fare.transfers === 0) ?? null : null;
-    const { ground, groundCost, groundBagCost } = groundOf(best);
+    const { ground, groundCost, groundBagCost, homeFlight } = groundOf(best);
     const total = doorToDoor(best);
-    rows.push({ ...best, ground, groundCost, groundBagCost, total, value: ctx.home ? total : best.flight, nonstopAlternative, tier: 0 });
+    rows.push({
+      ...best, ground, groundCost, groundBagCost, homeFlight, total,
+      value: ctx.home ? total : best.flight, nonstopAlternative, tier: 0,
+    });
   }
   assignTiers(rows);
   return rows;

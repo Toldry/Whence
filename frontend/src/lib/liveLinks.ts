@@ -1,6 +1,7 @@
 import type { Fare } from '../api/types';
 import type { HomeCity } from '../data/places';
 import type { ResultRow } from './results';
+import type { HomeFlightPick } from './homeFlight';
 
 /** One "Check ticket" button: a separate ticket to look up live. */
 export interface LiveTicket {
@@ -29,7 +30,8 @@ export function liveTickets(
       origin: leg.origin, destination: leg.destination, link: leg.link, fromHome: false,
     }))
     : [{ origin: row.departure.iata, destination: arrivalIata, link: row.fare.link, fromHome: false }];
-  const feeder = home && row.ground?.mode === 'flight' ? feederTicket(home, row.departure.iata, row.fare) : null;
+  const feeder = home && row.ground?.mode === 'flight'
+    ? feederTicket(home, row.departure.iata, row.fare, row.homeFlight) : null;
   const tickets = feeder ? [feeder, ...fareTickets] : fareTickets;
   return currency ? tickets.map(ticket => ({ ...ticket, link: withCurrency(ticket.link, currency) })) : tickets;
 }
@@ -48,19 +50,24 @@ export function withCurrency(link: string, currency: string): string {
 }
 
 /**
- * A live search for the flight from home to the departure airport on the same day,
- * and back on the day the main flight returns. Null when the home city has no code.
+ * A live search for the flight from home to the departure airport, and back on the day
+ * the main flight returns. With a pick it searches the day and airport the pick chose
+ * (the cached fare's, or the latest day that should connect); without one, the same day.
+ * Null when the home city has no code.
  */
-export function feederTicket(home: HomeCity, departureIata: string, fare: Fare): LiveTicket | null {
-  if (!home.iata || home.iata === departureIata) return null;
-  const outDate = ddmm(fare.departure_at);
+export function feederTicket(
+  home: HomeCity, departureIata: string, fare: Fare, pick?: HomeFlightPick | null,
+): LiveTicket | null {
+  const arrivalIata = pick?.landsAt.iata ?? departureIata;
+  if (!home.iata || home.iata === arrivalIata) return null;
+  const outDate = ddmm(pick?.departDate ?? fare.departure_at);
   if (!outDate) return null;
   const returnDate = fare.return_at ? ddmm(fare.return_at) : '';
   const { site, party, params } = linkParts(fare.link);
   const query = params.toString();
-  const path = `/search/${home.iata}${outDate}${departureIata}${returnDate ?? ''}${party}`;
+  const path = `/search/${home.iata}${outDate}${arrivalIata}${returnDate ?? ''}${party}`;
   return {
-    origin: home.iata, destination: departureIata, fromHome: true,
+    origin: home.iata, destination: arrivalIata, fromHome: true,
     link: `${site}${path}${query ? `?${query}` : ''}`,
   };
 }

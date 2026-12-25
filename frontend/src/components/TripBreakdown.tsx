@@ -56,13 +56,15 @@ export function TripBreakdown({ legs, home, money, round, cabin, totalLabel, com
 
 function legTitle(leg: TripLeg, home: HomeCity | null): string {
   if (leg.kind === 'flight') return `Flight ${leg.from} → ${leg.to}`;
+  if (leg.betweenAirports && leg.mode === 'transfer') return `${leg.from} → ${leg.to} by airport transfer`;
   if (leg.mode === 'transfer') return `${home?.name ?? leg.from} to the airport`;
   return `${leg.from} → ${leg.to} by ${GROUND_MODE[leg.mode].verb}`;
 }
 
 function legDetail(leg: TripLeg, round: boolean): string {
   if (leg.kind === 'ground') {
-    return `${leg.minutes != null ? formatDuration(leg.minutes) : ''}${round ? ' each way, priced both ways' : ''}`;
+    const time = `${leg.minutes != null ? formatDuration(leg.minutes) : ''}${round ? ' each way, priced both ways' : ''}`;
+    return [time, leg.note, leg.airlines.join(', ') || null].filter(Boolean).join(' · ');
   }
   const parts = [leg.departureAt ? legTime(leg.departureAt) : null, leg.airlines.join(', ') || null];
   return parts.filter(Boolean).join(' · ');
