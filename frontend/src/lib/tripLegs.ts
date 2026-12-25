@@ -5,7 +5,7 @@
 import type { HomeCity } from '../data/places';
 import type { GroundMode } from '../data/geo';
 import {
-  bagLinesFor, homeFlightBagLines, NO_BAGS,
+  bagLinesFor, isEstimatedFlight, homeFlightBagLines, NO_BAGS,
   type BagChoice, type BagLine, type ResultRow, type Travellers,
 } from './results';
 import type { TripType } from '../api/types';
@@ -27,6 +27,8 @@ export interface TripLeg {
   airlines: string[];
   /** One line per chosen bag; empty for ground legs that are not flights. */
   bags: BagLine[];
+  /** The cost comes from the distance formula, not a fare: a flight from home with no cached price. */
+  estimated: boolean;
 }
 
 export interface TripLegContext {
@@ -50,6 +52,7 @@ export function tripLegs(row: ResultRow, ctx: TripLegContext): TripLeg[] {
       to: transfer ? row.departure.city : row.departure.iata,
       cost: row.groundCost, minutes: row.ground.minutes, departureAt: null, airlines: [],
       bags: homeFlightBagLines(row.ground, bags, ctx.cabin, ctx.travellers, ctx.trip),
+      estimated: isEstimatedFlight(row.ground),
     });
   }
   const separate = row.via ? row.fare.self_transfer?.legs ?? [] : [];
@@ -61,14 +64,14 @@ export function tripLegs(row: ResultRow, ctx: TripLegContext): TripLeg[] {
       legs.push({
         kind: 'flight', mode: 'flight', from: leg.origin, to: leg.destination,
         cost: leg.price * scale, minutes: leg.duration_minutes, departureAt: leg.departure_at, airlines: leg.airlines,
-        bags: bagLinesFor(leg.baggage, bags, ctx.cabin, ctx.travellers),
+        bags: bagLinesFor(leg.baggage, bags, ctx.cabin, ctx.travellers), estimated: false,
       });
     }
   } else {
     legs.push({
       kind: 'flight', mode: 'flight', from: row.departure.iata, to: ctx.arrivalIata,
       cost: row.ticket, minutes: row.durationMinutes, departureAt: null, airlines: row.fare.airlines,
-      bags: bagLinesFor(row.fare.baggage, bags, ctx.cabin, ctx.travellers),
+      bags: bagLinesFor(row.fare.baggage, bags, ctx.cabin, ctx.travellers), estimated: false,
     });
   }
   return legs;

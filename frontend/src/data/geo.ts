@@ -18,6 +18,11 @@ export interface GroundEstimate {
   cost: number;
   minutes: number;
   km: number;
+  /**
+   * True when `cost` is a real fare rather than this file's distance formula. Nothing
+   * sets it yet; a flight from home without it is flagged as a rough estimate.
+   */
+  fromFare?: boolean;
 }
 
 const EARTH_RADIUS_KM = 6371;

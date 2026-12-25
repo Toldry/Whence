@@ -35,7 +35,7 @@ export function TripBreakdown({ legs, home, money, round, cabin, totalLabel, com
                 {legDetail(leg, round) && <span className="subtle">{legDetail(leg, round)}</span>}
               </span>
             </span>
-            <strong>{money(leg.cost)}</strong>
+            <strong className={leg.estimated ? 'is-estimate' : undefined}>{leg.estimated ? '~' : ''}{money(leg.cost)}</strong>
           </div>
           {leg.bags.map(bag => (
             <div key={bag.kind} className={`trip-line trip-bag is-${bag.state}`} title={bagTitle(bag, cabin, round)}>
@@ -49,7 +49,7 @@ export function TripBreakdown({ legs, home, money, round, cabin, totalLabel, com
         </div>
       ))}
       <div className="trip-sep" />
-      <div className="trip-line trip-sum"><span>{totalLabel}</span><span>{money(legsTotal(legs))}</span></div>
+      <div className="trip-line trip-sum"><span>{totalLabel}</span><span>{legs.some(leg => leg.estimated) ? '~' : ''}{money(legsTotal(legs))}</span></div>
     </div>
   );
 }
@@ -62,8 +62,7 @@ function legTitle(leg: TripLeg, home: HomeCity | null): string {
 
 function legDetail(leg: TripLeg, round: boolean): string {
   if (leg.kind === 'ground') {
-    return `${leg.minutes != null ? formatDuration(leg.minutes) : ''}${round ? ' each way, priced both ways' : ''}`
-      + (leg.mode === 'flight' ? ' · rough estimate' : '');
+    return `${leg.minutes != null ? formatDuration(leg.minutes) : ''}${round ? ' each way, priced both ways' : ''}`;
   }
   const parts = [leg.departureAt ? legTime(leg.departureAt) : null, leg.airlines.join(', ') || null];
   return parts.filter(Boolean).join(' · ');

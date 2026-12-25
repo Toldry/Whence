@@ -4,14 +4,18 @@ import { formatAge, formatDuration, formatMoney, km } from '../lib/format';
 import type { SearchAnchor } from '../lib/anchor';
 import { liveTickets } from '../lib/liveLinks';
 import { displayCurrency } from '../lib/currencies';
-import { STALE_ROW_HOURS, type BagChoice, type ResultRow, type Travellers } from '../lib/results';
+import {
+  isEstimatedFlight, priceWarnings, STALE_ROW_HOURS, type BagChoice, type ResultRow, type Travellers,
+} from '../lib/results';
 import type { Store } from '../state';
 import { ACCENT, TIERS } from '../theme';
 import { InboundMap, type MapApi } from './InboundMap';
 import { BagTags } from './BagTags';
 import { legTime, TripBreakdown } from './TripBreakdown';
 import { tripLegs } from '../lib/tripLegs';
-import { dateRange, SELF_TRANSFER_WARNING, stopsLabel, type ListStatus } from './ResultsList';
+import {
+  dateRange, ESTIMATE_WARNING, SELF_TRANSFER_WARNING, stopsLabel, UNPRICED_BAG_WARNING, type ListStatus,
+} from './ResultsList';
 import { Icon } from './ui';
 
 const CARD_WIDTH = 300;
@@ -50,7 +54,7 @@ export function MapPanel({ store, anchor, rows, status, legend, priceCaption }: 
     <div className="map-panel">
       <InboundMap
         items={showing && anchor ? rows.map(r => ({
-          id: r.airport.iata, lat: r.airport.lat, lon: r.airport.lon, label: money(r.value), tier: r.tier, value: r.value,
+          id: r.airport.iata, lat: r.airport.lat, lon: r.airport.lon, label: (home && isEstimatedFlight(r.ground) ? '~' : '') + money(r.value), tier: r.tier, value: r.value,
           arcEnd: outbound ? r.departure : anchor, groundEnd: r.departure,
         })) : []}
         tiers={TIERS}
@@ -106,13 +110,16 @@ export function MapPanel({ store, anchor, rows, status, legend, priceCaption }: 
           bags={{ cabin: s.bagCabin, checked: s.bagChecked }}
           cabin={s.cabin} travellers={{ adults: s.adults, children: s.children, infants: s.infants }}
           onClose={() => set({ selectedId: null })}
+          onAddCheckedBag={() => set({ bagChecked: true })}
         />
       )}
     </div>
   );
 }
 
-function RouteCard({ row, focus, pinned, arrival, home, money, currency, round, caption, bags, cabin, travellers, onClose }: {
+function RouteCard({
+  row, focus, pinned, arrival, home, money, currency, round, caption, bags, cabin, travellers, onClose, onAddCheckedBag,
+}: {
   row: ResultRow;
   bags: BagChoice;
   cabin: string;
@@ -128,7 +135,9 @@ function RouteCard({ row, focus, pinned, arrival, home, money, currency, round, 
   round: boolean;
   caption: string;
   onClose(): void;
+  onAddCheckedBag(): void;
 }) {
+  const warnings = priceWarnings(row, bags, cabin);
   const stale = row.ageHours !== null && row.ageHours >= STALE_ROW_HOURS;
 
   // Place above the marker, else below, else beside it.
@@ -141,7 +150,13 @@ function RouteCard({ row, focus, pinned, arrival, home, money, currency, round, 
   const itemised = tripParts.length > 1 || bagLines > 0;
   // One button per separate ticket, the flight from home included.
   const tickets = liveTickets(row, home, arrival.iata, currency);
-  const estimatedHeight = 225 + 30 + (itemised ? 60 + 45 * tripParts.length + 26 * bagLines : 0)
+  const warningCount = (warnings.estimatedHomeFlight ? 1 : 0) + (warnings.checkedBag ? 1 : 0);
+  // What adding a checked bag would cost, from the same fees as when it is chosen.
+  const checkedBagFee = warnings.checkedBag === 'left-out'
+    ? tripLegs(row, { home, arrivalIata: arrival.iata, bags: { ...bags, checked: true }, cabin, travellers, trip: round ? 'round' : 'oneway' })
+      .flatMap(part => part.bags).filter(bag => bag.kind === 'checked').reduce((sum, bag) => sum + bag.cost, 0)
+    : 0;
+  const estimatedHeight = 225 + 30 + 70 * warningCount + (itemised ? 60 + 45 * tripParts.length + 26 * bagLines : 0)
     + (row.nonstopAlternative ? 20 : 0) + (pinned ? 50 * tickets.length : 0) + (legs.length ? (itemised ? 90 : 150) : 0);
   const clampX = (x: number) => Math.max(HALF_CARD, Math.min(focus.w - HALF_CARD, x));
   let top: number | null = focus.y - 22 - estimatedHeight;
@@ -183,6 +198,31 @@ function RouteCard({ row, focus, pinned, arrival, home, money, currency, round, 
             </div>
           ))}
           <div className="subtle">{formatDuration(row.fare.self_transfer.layover_minutes)} to change planes in {row.via.city}</div>
+        </div>
+      )}
+      {warningCount > 0 && (
+        <div className="price-warnings" role="status">
+          {warnings.estimatedHomeFlight && home && (
+            <div className="price-warning" title={ESTIMATE_WARNING}>
+              <Icon name="warning" size={17} />
+              <span><strong>Rough estimate.</strong> The flight from {home.name} is priced from distance, not a real
+                fare. Live fares can be far higher: check {tickets.length > 1 ? 'ticket 1' : 'the live price'}.</span>
+            </div>
+          )}
+          {warnings.checkedBag === 'left-out' && (
+            <div className="price-warning">
+              <Icon name="luggage" size={17} />
+              <span className="grow"><strong>No checked bag in this price.</strong>{' '}
+                {checkedBagFee > 0 ? `Adding one costs about ${money(checkedBagFee)} more.` : 'Adding one usually costs extra.'}</span>
+              <button type="button" className="banner-action" onClick={onAddCheckedBag}>Add</button>
+            </div>
+          )}
+          {warnings.checkedBag === 'unpriced' && (
+            <div className="price-warning" title={UNPRICED_BAG_WARNING}>
+              <Icon name="luggage" size={17} />
+              <span><strong>Checked bag not priced.</strong> We don’t know this airline’s bag fee, so the total leaves it out.</span>
+            </div>
+          )}
         </div>
       )}
       {itemised ? (

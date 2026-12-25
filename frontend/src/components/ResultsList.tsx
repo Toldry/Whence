@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { formatAge, formatDay, formatDuration, formatMoney } from '../lib/format';
 import type { SearchAnchor } from '../lib/anchor';
-import { STALE_ROW_HOURS, type ResultRow, type SortKey } from '../lib/results';
+import { priceWarnings, STALE_ROW_HOURS, type ResultRow, type SortKey } from '../lib/results';
 import type { Store } from '../state';
 import { TIERS } from '../theme';
 import { BagTags } from './BagTags';
@@ -55,6 +55,9 @@ export function ResultsList({
   const bags = { cabin: s.bagCabin, checked: s.bagChecked };
   const travellers = { adults: s.adults, children: s.children, infants: s.infants };
   // Where each row's flight lands: the fixed destination, or the row's own place on an outbound search.
+  const warningsOf = (row: ResultRow) => priceWarnings(row, bags, s.cabin);
+  const estimatedCount = rows.filter(row => warningsOf(row).estimatedHomeFlight).length;
+  const bagLeftOutCount = rows.filter(row => warningsOf(row).checkedBag === 'left-out').length;
   const arrivalOf = (row: ResultRow) => (anchor?.direction === 'outbound' ? row.airport.iata : anchor?.iata ?? row.airport.iata);
 
   // When a marker is picked on the map, bring its row into view.
@@ -96,6 +99,26 @@ export function ResultsList({
               <span>Most of these prices are over a week old. Fares have probably changed, so check the live price before you plan around one.</span>
             </div>
           )}
+          {status.kind === 'rows' && estimatedCount > 0 && (
+            <div className="banner-warning is-strong" role="status">
+              <Icon name="warning" className="warning-icon" />
+              <span>
+                <strong>{estimatedCount === rows.length ? 'Every total' : `${estimatedCount} of ${rows.length} totals`} {estimatedCount === 1 ? 'guesses' : 'guess'} the
+                  flight from {s.home.name}</strong> from distance, not a real fare. Marked ~, they can be far too low.
+              </span>
+            </div>
+          )}
+          {status.kind === 'rows' && bagLeftOutCount > 0 && (
+            <div className="banner-warning is-strong" role="status">
+              <Icon name="luggage" className="warning-icon" />
+              <span className="grow">
+                <strong>Prices leave out a checked bag.</strong>{' '}
+                {bagLeftOutCount === rows.length ? 'None of these trips include' : `${bagLeftOutCount} of ${rows.length} trips don’t include`} one,
+                and adding it usually costs extra.
+              </span>
+              <button type="button" className="banner-action" onClick={() => set({ bagChecked: true })}>Add checked bag</button>
+            </div>
+          )}
         </div>
       )}
 
@@ -110,6 +133,7 @@ export function ResultsList({
               const hovered = id === s.hoverId;
               const tier = TIERS[row.tier];
               const stale = row.ageHours !== null && row.ageHours >= STALE_ROW_HOURS;
+              const warnings = warningsOf(row);
               return (
                 <div key={id} data-id={id} role="button" tabIndex={0}
                   className={`row ${selected ? 'is-selected' : ''} ${hovered ? 'is-hovered' : ''}`}
@@ -134,6 +158,16 @@ export function ResultsList({
                         <Icon name="warning" size={15} />Self-transfer: connection not guaranteed
                       </div>
                     )}
+                    {warnings.estimatedHomeFlight && (
+                      <div className="row-warning" title={ESTIMATE_WARNING}>
+                        <Icon name="warning" size={15} />Flight from {s.home.name} is a rough estimate
+                      </div>
+                    )}
+                    {warnings.checkedBag === 'unpriced' && (
+                      <div className="row-warning" title={UNPRICED_BAG_WARNING}>
+                        <Icon name="luggage" size={15} />Checked bag fee unknown, not in the price
+                      </div>
+                    )}
                     <div className="row-meta">
                       <span>{dateRange(row.fare.departure_at, row.fare.return_at)}</span>
                       <span className="dot">·</span>
@@ -143,10 +177,13 @@ export function ResultsList({
                     </div>
                   </div>
                   <div className="row-price">
-                    <span className="price-pill" style={selected ? undefined : { background: tier.bg, color: tier.fg, borderColor: tier.bd }}>
-                      {money(row.value)}
+                    <span className={`price-pill ${warnings.estimatedHomeFlight && hasHome ? 'is-estimate' : ''}`}
+                      style={selected ? undefined : { background: tier.bg, color: tier.fg, borderColor: tier.bd }}>
+                      {warnings.estimatedHomeFlight && hasHome ? '~' : ''}{money(row.value)}
                     </span>
-                    <span className="price-caption">{hasHome ? 'total trip' : priceCaption}</span>
+                    <span className="price-caption">
+                      {hasHome ? (warnings.estimatedHomeFlight ? 'estimated total' : 'total trip') : priceCaption}
+                    </span>
                   </div>
                   <BagTags baggage={row.fare.baggage} chosen={bags} money={money} round={s.trip === 'round'} cabin={s.cabin} />
                   {(() => {
@@ -217,6 +254,12 @@ export function ResultsList({
     </aside>
   );
 }
+
+export const ESTIMATE_WARNING = 'There is no cached fare for the flight from your home city, so Whence '
+  + 'estimates it from the distance. Real fares on thin or indirect routes can cost far more: check its live price.';
+
+export const UNPRICED_BAG_WARNING = 'This fare doesn’t include a checked bag, and we have no typical fee for '
+  + 'this airline, so the price leaves the bag out. Check the airline’s bag price.';
 
 export const SELF_TRANSFER_WARNING = 'Whence joined two separate tickets here. No airline guarantees the '
   + 'connection: if the first flight is late you may miss the second and have to pay for a new ticket. '

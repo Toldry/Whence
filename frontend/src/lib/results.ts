@@ -367,6 +367,33 @@ export const SORTERS: Record<SortKey, (a: ResultRow, b: ResultRow) => number> = 
   fresh: (a, b) => (a.ageHours ?? UNKNOWN_AGE) - (b.ageHours ?? UNKNOWN_AGE),
 };
 
+/** What a row's total leaves out or only guesses at, for the warnings on it. */
+export interface PriceWarnings {
+  /** The flight from home is priced by the distance formula, not a fare. */
+  estimatedHomeFlight: boolean;
+  /**
+   * left-out: no checked bag is priced in, and some flight in the trip doesn't include one.
+   * unpriced: a checked bag is chosen, but its fee on some ticket is unknown.
+   */
+  checkedBag: 'left-out' | 'unpriced' | null;
+}
+
+export function isEstimatedFlight(ground: GroundEstimate | null | undefined): boolean {
+  return ground?.mode === 'flight' && !ground.fromFare;
+}
+
+export function priceWarnings(row: ResultRow, bags: BagChoice, cabin: string): PriceWarnings {
+  let checkedBag: PriceWarnings['checkedBag'] = null;
+  if (bags.checked) {
+    if (row.bagsUnpriced.includes('checked')) checkedBag = 'unpriced';
+  } else if (cabin === 'Economy') {
+    // The flight from home has unknown bags; a fare's tickets say for themselves.
+    const someTicketLacksBag = ticketBaggage(row.fare).some(baggage => baggage?.checked_bag !== true);
+    if (someTicketLacksBag || row.ground?.mode === 'flight') checkedBag = 'left-out';
+  }
+  return { estimatedHomeFlight: isEstimatedFlight(row.ground), checkedBag };
+}
+
 /** Prices older than this get a warning on the row. */
 export const STALE_ROW_HOURS = 6 * 24;
 /** When the median age passes this, the list shows a banner. */
