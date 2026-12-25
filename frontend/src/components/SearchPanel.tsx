@@ -1,87 +1,126 @@
 import { useEffect, useMemo, useState } from 'react';
-import { fareSource, type PlaceSuggestion } from '../api';
+import { fareSource, type NearbyAirport, type PlaceSuggestion } from '../api';
 import type { Destination } from '../data/places';
 import { addDays, formatDay, formatMonth } from '../lib/format';
+import type { NearbyStatus } from '../lib/useFareSearch';
+import type { Direction } from '../lib/results';
 import type { Store } from '../state';
+import { HomeAirportsField } from './HomeAirportsField';
 import { OriginField, type AirportCounts } from './OriginPicker';
 import { dateOfSpanDay, daysInMonth, departWindow, END_OF_SPAN, searchMonths, spanBounds, upcomingMonths } from '../state';
 import { DualRange, Dropdown, Icon, OptionList, PrimaryButton, sliderPosition } from './ui';
 
 const CABINS = ['Economy', 'Premium economy', 'Business', 'First'] as const;
 
-export function SearchPanel({ store, airportCounts, matchCount }: {
+const DIRECTIONS: { key: Direction; title: string; sub: string; icon: string }[] = [
+  { key: 'inbound', title: 'Where from?', sub: 'One destination, every origin', icon: 'flight_land' },
+  { key: 'outbound', title: 'Where to?', sub: 'One origin, every destination', icon: 'flight_takeoff' },
+];
+
+export function SearchPanel({ store, airportCounts, matchCount, nearby, departures }: {
   store: Store;
-  /** Origin airports with fares per country, for the counts in the "From" picker. */
+  /** Places on the open side with fares per country, for the counts in the area picker. */
   airportCounts: AirportCounts;
   matchCount: number | null;
+  /** Airports around home, for an outbound search. */
+  nearby: NearbyStatus;
+  departures: NearbyAirport[];
 }) {
   const { state: s, set, togglePopover, closePopover } = store;
   const pax = s.adults + s.children + s.infants;
+  const outbound = s.direction === 'outbound';
 
   return (
     <section className="search-card" aria-label="Search">
-      <div className="search-toggles">
-        <Dropdown
-          open={s.popover === 'trip'} onToggle={() => togglePopover('trip')} width={200}
-          triggerClassName="ghost-button"
-          trigger={<>
-            <Icon name={s.trip === 'round' ? 'sync_alt' : 'arrow_right_alt'} className="muted" />
-            {s.trip === 'round' ? 'Round trip' : 'One way'}<Icon name="expand_more" className="muted" /></>}
-        >
-          <OptionList
-            options={[['round', 'Round trip', 'sync_alt'], ['oneway', 'One way', 'arrow_right_alt']]} value={s.trip}
-            onPick={trip => set({ trip, popover: null })}
-          />
-        </Dropdown>
+      <div className="search-top">
+        <div className="direction-switch" role="radiogroup" aria-label="Search direction">
+          {DIRECTIONS.map(option => {
+            const selected = s.direction === option.key;
+            return (
+              <button type="button" role="radio" aria-checked={selected} key={option.key}
+                className={`direction-option ${selected ? 'is-selected' : ''}`}
+                onClick={() => set({ direction: option.key, popover: null, selectedId: null, hoverId: null, focusPoint: null })}>
+                <span className="direction-icon"><Icon name={option.icon} size={18} /></span>
+                <span className="direction-text">
+                  <span className="direction-title">{option.title}</span>
+                  <span className="direction-sub">{option.sub}</span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        <div className="search-toggles">
+          <Dropdown
+            open={s.popover === 'trip'} onToggle={() => togglePopover('trip')} width={200}
+            triggerClassName="ghost-button"
+            trigger={<>
+              <Icon name={s.trip === 'round' ? 'sync_alt' : 'arrow_right_alt'} className="muted" />
+              {s.trip === 'round' ? 'Round trip' : 'One way'}<Icon name="expand_more" className="muted" /></>}
+          >
+            <OptionList
+              options={[['round', 'Round trip', 'sync_alt'], ['oneway', 'One way', 'arrow_right_alt']]} value={s.trip}
+              onPick={trip => set({ trip, popover: null })}
+            />
+          </Dropdown>
 
-        <Dropdown
-          open={s.popover === 'pax'} onToggle={() => togglePopover('pax')} width={290}
-          triggerClassName="ghost-button" label={`${pax} travellers`}
-          trigger={<><Icon name="person" className="muted" />{pax}<Icon name="expand_more" className="muted" /></>}
-        >
-          <div className="popover-body">
-            {([
-              ['adults', 'Adults', '12 and over', 1],
-              ['children', 'Children', '2–11', 0],
-              ['infants', 'Infants', 'Under 2, on lap', 0],
-            ] as const).map(([key, label, sub, min]) => {
-              const n = s[key];
-              const max = key === 'infants' ? s.adults : 9;
-              const canDec = n > min;
-              const canInc = n < max && pax < 9;
-              return (
-                <div className="stepper-row" key={key}>
-                  <div className="grow"><div className="strong">{label}</div><div className="subtle">{sub}</div></div>
-                  <button type="button" className="square-button" disabled={!canDec} aria-label={`Fewer ${label.toLowerCase()}`}
-                    onClick={() => set(st => {
-                      const value = Math.max(min, st[key] - 1);
-                      return key === 'adults' && st.infants > value ? { adults: value, infants: value } : { [key]: value };
-                    })}
-                  ><Icon name="remove" /></button>
-                  <span className="stepper-value">{n}</span>
-                  <button type="button" className="square-button" disabled={!canInc} aria-label={`More ${label.toLowerCase()}`}
-                    onClick={() => set(st => ({ [key]: Math.min(max, st[key] + 1) }))}
-                  ><Icon name="add" /></button>
-                </div>
-              );
-            })}
-            <div className="popover-footer end"><PrimaryButton onClick={closePopover}>Done</PrimaryButton></div>
-          </div>
-        </Dropdown>
+          <Dropdown
+            open={s.popover === 'pax'} onToggle={() => togglePopover('pax')} width={290}
+            triggerClassName="ghost-button" label={`${pax} travellers`}
+            trigger={<><Icon name="person" className="muted" />{pax}<Icon name="expand_more" className="muted" /></>}
+          >
+            <div className="popover-body">
+              {([
+                ['adults', 'Adults', '12 and over', 1],
+                ['children', 'Children', '2–11', 0],
+                ['infants', 'Infants', 'Under 2, on lap', 0],
+              ] as const).map(([key, label, sub, min]) => {
+                const n = s[key];
+                const max = key === 'infants' ? s.adults : 9;
+                const canDec = n > min;
+                const canInc = n < max && pax < 9;
+                return (
+                  <div className="stepper-row" key={key}>
+                    <div className="grow"><div className="strong">{label}</div><div className="subtle">{sub}</div></div>
+                    <button type="button" className="square-button" disabled={!canDec} aria-label={`Fewer ${label.toLowerCase()}`}
+                      onClick={() => set(st => {
+                        const value = Math.max(min, st[key] - 1);
+                        return key === 'adults' && st.infants > value ? { adults: value, infants: value } : { [key]: value };
+                      })}
+                    ><Icon name="remove" /></button>
+                    <span className="stepper-value">{n}</span>
+                    <button type="button" className="square-button" disabled={!canInc} aria-label={`More ${label.toLowerCase()}`}
+                      onClick={() => set(st => ({ [key]: Math.min(max, st[key] + 1) }))}
+                    ><Icon name="add" /></button>
+                  </div>
+                );
+              })}
+              <div className="popover-footer end"><PrimaryButton onClick={closePopover}>Done</PrimaryButton></div>
+            </div>
+          </Dropdown>
 
-        <Dropdown
-          open={s.popover === 'cabin'} onToggle={() => togglePopover('cabin')} width={220}
-          triggerClassName="ghost-button"
-          trigger={<>{s.cabin}<Icon name="expand_more" className="muted" /></>}
-        >
-          <OptionList options={CABINS.map(c => [c, c] as [string, string])} value={s.cabin}
-            onPick={cabin => set({ cabin, popover: null })} />
-        </Dropdown>
+          <Dropdown
+            open={s.popover === 'cabin'} onToggle={() => togglePopover('cabin')} width={220}
+            triggerClassName="ghost-button"
+            trigger={<>{s.cabin}<Icon name="expand_more" className="muted" /></>}
+          >
+            <OptionList options={CABINS.map(c => [c, c] as [string, string])} value={s.cabin}
+              onPick={cabin => set({ cabin, popover: null })} />
+          </Dropdown>
+        </div>
       </div>
 
       <div className="search-fields">
-        <OriginField store={store} airportCounts={airportCounts} matchCount={matchCount} />
-        <DestinationField store={store} />
+        {outbound ? (
+          <>
+            <HomeAirportsField store={store} nearby={nearby} departures={departures} />
+            <OriginField store={store} airportCounts={airportCounts} matchCount={matchCount} side="to" />
+          </>
+        ) : (
+          <>
+            <OriginField store={store} airportCounts={airportCounts} matchCount={matchCount} />
+            <DestinationField store={store} />
+          </>
+        )}
         <DatesField store={store} />
       </div>
     </section>

@@ -245,6 +245,13 @@ export function createMockFareSource(): FareSource {
     searchOutbound(query, signal) {
       return delayed(mode => buildOutboundResponse(query, mode), signal);
     },
+    async nearbyAirports(lat, lon, radiusKm) {
+      return MOCK_PLACES
+        .map(airport => ({ ...airport, km: Math.round(distanceKm({ lat, lon }, airport)) }))
+        .filter(airport => airport.km <= radiusKm)
+        .sort((a, b) => a.km - b.km)
+        .slice(0, 12);
+    },
     async searchPlaces(text) {
       const needle = text.trim().toLowerCase();
       return DESTINATIONS

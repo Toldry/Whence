@@ -111,8 +111,16 @@ export interface PlaceSuggestion {
   type?: string;
 }
 
+/** An airport with flights near a point, from GET /api/airports/near. */
+export interface NearbyAirport extends AirportInfo {
+  /** Straight-line distance from the point asked about. */
+  km: number;
+}
+
 export interface FareSource {
   searchInbound(query: InboundQuery, signal?: AbortSignal): Promise<InboundResponse>;
   searchOutbound(query: OutboundQuery, signal?: AbortSignal): Promise<OutboundResponse>;
   searchPlaces(text: string, signal?: AbortSignal): Promise<PlaceSuggestion[]>;
+  /** Airports with flights within radiusKm of a point, nearest first. */
+  nearbyAirports(lat: number, lon: number, radiusKm: number, signal?: AbortSignal): Promise<NearbyAirport[]>;
 }

@@ -1,14 +1,15 @@
 import type { DateMode, FlexKind, TripType } from './api/types';
 import type { Destination, HomeCity } from './data/places';
 import { DESTINATION_BY_IATA, HOME_BY_NAME } from './data/places';
-import type { OriginScope, SortKey, StopsFilter } from './lib/results';
+import type { Direction, OriginScope, SortKey, StopsFilter } from './lib/results';
 import type { FitRequest, FocusPoint } from './components/InboundMap';
 
 export type PopoverKey =
-  | 'currency' | 'trip' | 'pax' | 'cabin' | 'from' | 'to' | 'dates'
+  | 'currency' | 'trip' | 'pax' | 'cabin' | 'from' | 'to' | 'area' | 'dates'
   | 'stops' | 'price' | 'airlines' | 'duration' | 'home' | 'sort' | 'groundInfo';
 
-export interface FromState {
+/** A set of places: anywhere, some regions or countries, or a circle around a city. */
+export interface AreaState {
   type: OriginScope['type'];
   /** Continent or subregion keys from data/regions.ts. */
   regions: string[];
@@ -22,8 +23,18 @@ export interface FromState {
 }
 
 export interface AppState {
+  /** Which side of the trip is fixed; see Direction. */
+  direction: Direction;
+  /** Inbound: where you are going. */
   destination: Destination | null;
-  from: FromState;
+  /** Inbound: where you may fly from. */
+  from: AreaState;
+  /** Outbound: where you may go. The outbound origin is `home`. */
+  toArea: AreaState;
+  /** Outbound: also fly from airports this close to home. The nearest airport always counts. */
+  airportsKm: number;
+  /** Outbound: nearby airports the user left out. */
+  airportsOff: string[];
   trip: TripType;
   dateMode: DateMode;
   flexKind: FlexKind;
@@ -48,7 +59,10 @@ export interface AppState {
   airlines: string[];
   maxDurationHours: number | null;
   includeGround: boolean;
-  /** Where the "getting to the airport" estimate starts: a preset or any searched-for city. */
+  /**
+   * Where the "getting to the airport" estimate starts: a preset or any searched-for city.
+   * An outbound search flies from the airports around it.
+   */
   home: HomeCity;
   sort: SortKey;
   currency: string;
@@ -140,7 +154,7 @@ export function departWindow(
   return { from: dateOfSpanDay(s.month, fromIndex), to: dateOfSpanDay(s.month, toIndex) };
 }
 
-export function scopeFromState(from: FromState): OriginScope {
+export function scopeFromState(from: AreaState): OriginScope {
   switch (from.type) {
     // Nothing picked yet means no limit, so opening a tab never empties the list.
     case 'region': return from.regions.length ? { type: 'region', regions: from.regions } : { type: 'anywhere' };
@@ -153,11 +167,16 @@ export function scopeFromState(from: FromState): OriginScope {
 export function initialState(): AppState {
   const months = upcomingMonths();
   const month = months[4];
+  const anywhere: AreaState = {
+    type: 'anywhere', regions: [], countries: [], city: 'Paris', cityLat: 48.857, cityLon: 2.352, radiusKm: 600,
+  };
   return {
+    direction: 'inbound',
     destination: DESTINATION_BY_IATA.LIS,
-    from: {
-      type: 'anywhere', regions: [], countries: [], city: 'Paris', cityLat: 48.857, cityLon: 2.352, radiusKm: 600,
-    },
+    from: anywhere,
+    toArea: anywhere,
+    airportsKm: 150,
+    airportsOff: [],
     trip: 'round', dateMode: 'flex', flexKind: 'weekend', month, length: 5,
     monthTo: '', departFrom: 1, departTo: END_OF_SPAN,
     depart: `${month}-12`, returnDate: `${month}-15`,

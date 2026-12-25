@@ -1,6 +1,8 @@
 /**
- * Turns a raw InboundResponse plus the user's filters into one row per origin airport.
- * Pure and UI-free so it can be unit-tested and reused by the list, the map and empty states.
+ * Turns a raw fare response plus the user's filters into one row per place on the open
+ * side of the search: per origin airport for an inbound search, per destination for an
+ * outbound one. Pure and UI-free so it can be unit-tested and reused by the list, the map
+ * and empty states.
  */
 import type { AirportInfo, Fare, InboundResponse, TripType } from '../api/types';
 import { distanceKm, estimateFlightMinutes, estimateGround, type GroundEstimate, type LatLon } from '../data/geo';
@@ -14,6 +16,12 @@ export type OriginScope =
   /** ISO 3166 alpha-2 codes. */
   | { type: 'country'; countries: string[] }
   | { type: 'near'; lat: number; lon: number; radiusKm: number };
+
+/**
+ * inbound: one destination, every origin ("Where from?").
+ * outbound: one home, every destination ("Where to?").
+ */
+export type Direction = 'inbound' | 'outbound';
 
 export type StopsFilter = 'any' | '0' | '1';
 export type SortKey = 'total' | 'price' | 'duration' | 'date' | 'fresh';
@@ -29,6 +37,7 @@ export interface Travellers {
 }
 
 export interface ResultFilters {
+  /** Limits the open side: origins of an inbound search, destinations of an outbound one. */
   scope: OriginScope;
   stops: StopsFilter;
   /**
@@ -42,8 +51,18 @@ export interface ResultFilters {
   departWindow?: { from: string; to: string } | null;
 }
 
+/** What computeRows needs of either direction's response. */
+export interface FareSet {
+  fares: Fare[];
+  airports: Record<string, AirportInfo>;
+  meta?: InboundResponse['meta'];
+}
+
 export interface ResultContext {
-  response: InboundResponse | null;
+  /** Defaults to inbound. */
+  direction?: Direction;
+  response: FareSet | null;
+  /** The destination of an inbound search; unused by an outbound one. */
   destination: LatLon | null;
   trip: TripType;
   cabin: string;
@@ -55,7 +74,11 @@ export interface ResultContext {
 
 export interface FareOption {
   fare: Fare;
+  /** The row's place: the origin of an inbound fare, the destination of an outbound one. */
   airport: AirportInfo;
+  /** Where the flight takes off, which is where the ground estimate goes to. */
+  departure: AirportInfo;
+  /** Flight distance. */
   km: number;
   durationMinutes: number;
   /** Flight price for the whole party, EUR. */
@@ -65,7 +88,7 @@ export interface FareOption {
   via: AirportInfo | null;
 }
 
-export interface OriginRow extends FareOption {
+export interface ResultRow extends FareOption {
   ground: GroundEstimate | null;
   /** Ground cost for the whole party, both ways on round trips, EUR. */
   groundCost: number;
@@ -97,18 +120,23 @@ function inScope(airport: AirportInfo, scope: OriginScope): boolean {
   }
 }
 
-/** Every fare for the destination, scaled for cabin and party, with no filters applied. */
+/** Every fare in the response, scaled for cabin and party, with no filters applied. */
 export function fareOptions(ctx: ResultContext): FareOption[] {
   const { response, destination } = ctx;
-  if (!response || !destination) return [];
+  const outbound = ctx.direction === 'outbound';
+  if (!response || (!outbound && !destination)) return [];
   const scale = (CABIN_MULTIPLIER[ctx.cabin] ?? 1) * passengerFactor(ctx.travellers);
+  // An outbound search from several airports near home can price a hop between two of them.
+  const departures = outbound ? new Set(response.fares.map(fare => fare.origin)) : null;
   const options: FareOption[] = [];
   for (const fare of response.fares) {
-    const airport = response.airports[fare.origin];
-    if (!airport) continue;
-    const km = distanceKm(airport, destination);
+    if (departures?.has(fare.destination)) continue;
+    const airport = response.airports[outbound ? fare.destination : fare.origin];
+    const departure = outbound ? response.airports[fare.origin] : airport;
+    if (!airport || !departure) continue;
+    const km = distanceKm(departure, outbound ? airport : destination!);
     options.push({
-      fare, airport, km,
+      fare, airport, departure, km,
       durationMinutes: fare.duration_minutes ?? estimateFlightMinutes(km, fare.transfers),
       flight: fare.price * scale,
       ageHours: fare.found_at ? (ctx.now - Date.parse(fare.found_at)) / 3.6e6 : null,
@@ -125,9 +153,14 @@ function groundFor(ctx: ResultContext, airport: AirportInfo): { ground: GroundEs
   return { ground, groundCost: ground.cost * (ctx.trip === 'round' ? 2 : 1) * groundPassengerFactor(ctx.travellers) };
 }
 
-export function computeRows(ctx: ResultContext, filters: ResultFilters): OriginRow[] {
-  const byOrigin = new Map<string, FareOption[]>();
-  const groundByOrigin = new Map<string, ReturnType<typeof groundFor>>();
+export function computeRows(ctx: ResultContext, filters: ResultFilters): ResultRow[] {
+  const byPlace = new Map<string, FareOption[]>();
+  const groundByDeparture = new Map<string, ReturnType<typeof groundFor>>();
+  const groundOf = (option: FareOption) => {
+    const iata = option.departure.iata;
+    if (!groundByDeparture.has(iata)) groundByDeparture.set(iata, groundFor(ctx, option.departure));
+    return groundByDeparture.get(iata)!;
+  };
   for (const option of fareOptions(ctx)) {
     if (!inScope(option.airport, filters.scope)) continue;
     if (filters.departWindow) {
@@ -136,23 +169,22 @@ export function computeRows(ctx: ResultContext, filters: ResultFilters): OriginR
     }
     if (filters.stops === '0' && option.fare.transfers > 0) continue;
     if (filters.stops === '1' && option.fare.transfers > 1) continue;
-    const iata = option.airport.iata;
-    if (!groundByOrigin.has(iata)) groundByOrigin.set(iata, groundFor(ctx, option.airport));
-    const { groundCost } = groundByOrigin.get(iata)!;
+    const { groundCost } = groundOf(option);
     if (filters.maxPrice != null && option.flight + groundCost > filters.maxPrice) continue;
     if (filters.maxDurationHours != null && option.durationMinutes > filters.maxDurationHours * 60) continue;
     if (filters.airlines.length && !option.fare.airlines.some(a => filters.airlines.includes(a))) continue;
-    const list = byOrigin.get(option.airport.iata) ?? [];
+    const list = byPlace.get(option.airport.iata) ?? [];
     list.push(option);
-    byOrigin.set(option.airport.iata, list);
+    byPlace.set(option.airport.iata, list);
   }
 
-  const rows: OriginRow[] = [];
-  for (const options of byOrigin.values()) {
-    options.sort((a, b) => a.flight - b.flight);
+  const rows: ResultRow[] = [];
+  for (const options of byPlace.values()) {
+    // Outbound options can leave from different airports, so the cheapest is the cheapest door to door.
+    options.sort((a, b) => a.flight + groundOf(a).groundCost - (b.flight + groundOf(b).groundCost));
     const best = options[0];
     const nonstopAlternative = best.fare.transfers > 0 ? options.find(o => o.fare.transfers === 0) ?? null : null;
-    const { ground, groundCost } = groundByOrigin.get(best.airport.iata)!;
+    const { ground, groundCost } = groundOf(best);
     const total = best.flight + groundCost;
     rows.push({ ...best, ground, groundCost, total, value: ctx.home ? total : best.flight, nonstopAlternative, tier: 0 });
   }
@@ -172,7 +204,7 @@ export function tierForBin(bin: number, binCount: number): number {
  * Returns the bins' lower bounds, cheapest first. Thresholds that repeat or that equal
  * the cheapest value are merged, so the bins and the legend always rise strictly.
  */
-export function assignTiers(rows: OriginRow[]): number[] {
+export function assignTiers(rows: ResultRow[]): number[] {
   const values = rows.map(r => r.value).sort((a, b) => a - b);
   if (!values.length) return [];
   const quantile = (p: number) => values[Math.min(values.length - 1, Math.floor(p * values.length))];
@@ -187,7 +219,7 @@ export function assignTiers(rows: OriginRow[]): number[] {
 }
 
 const UNKNOWN_AGE = Number.POSITIVE_INFINITY;
-export const SORTERS: Record<SortKey, (a: OriginRow, b: OriginRow) => number> = {
+export const SORTERS: Record<SortKey, (a: ResultRow, b: ResultRow) => number> = {
   total: (a, b) => a.total - b.total,
   price: (a, b) => a.flight - b.flight,
   duration: (a, b) => a.durationMinutes - b.durationMinutes,

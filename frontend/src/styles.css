@@ -269,7 +269,27 @@ a.primary-button:hover { color: #fff; filter: brightness(.95); }
   background: #fff; border-radius: 18px; padding: 8px 14px 14px;
   box-shadow: 0 1px 3px rgba(30, 32, 48, .14), 0 6px 20px rgba(30, 32, 48, .06);
 }
-.search-toggles { display: flex; gap: 2px; margin-bottom: 8px; flex-wrap: wrap; }
+.search-top {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px 16px;
+  margin: 2px 0 10px; flex-wrap: wrap;
+}
+.search-toggles { display: flex; gap: 2px; flex-wrap: wrap; }
+/* "Where from?" or "Where to?": which end of the trip is fixed. */
+.direction-switch { display: flex; flex: 0 1 540px; background: #f1f2f5; border-radius: 12px; padding: 3px; }
+.direction-option {
+  flex: 1; display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 48px;
+  padding: 4px 14px 4px 10px; border: 0; border-radius: 9px; background: transparent; text-align: left; color: var(--ink-2);
+}
+.direction-option:hover { background: rgba(255, 255, 255, .55); }
+.direction-option.is-selected { background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .14); color: var(--accent-strong); }
+.direction-icon {
+  flex: none; width: 28px; height: 28px; border-radius: 8px; display: flex; align-items: center; justify-content: center;
+  background: #e6e7ec;
+}
+.direction-option.is-selected .direction-icon { background: var(--accent-soft); }
+.direction-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.direction-title { font-size: 14.5px; font-weight: 700; }
+.direction-sub { font-size: 12px; font-weight: 500; color: var(--ink-4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .search-fields { display: flex; flex-wrap: wrap; gap: 10px; }
 .field-wrap { position: relative; min-width: 0; }
 .field-to { flex: 1.15 1 250px; }
@@ -280,6 +300,7 @@ a.primary-button:hover { color: #fff; filter: brightness(.95); }
   padding: 0 12px 0 14px; border: 1px solid var(--field-line); border-radius: 12px; background: #fff; text-align: left;
 }
 .field-to .field { border-width: 1.5px; padding-right: 10px; cursor: text; }
+.field-area .field { cursor: pointer; }
 .field:hover { border-color: #a9adb7; }
 .field.is-focused { border-color: var(--accent); }
 .field.is-error { border-color: var(--danger); }
@@ -447,9 +468,15 @@ a.primary-button:hover { color: #fff; filter: brightness(.95); }
   .filters .info-popover { max-height: 70vh; }
   .popover-right .popover, .field-wrap .popover { max-width: calc(100vw - 32px); }
   .field-dates .popover { width: auto !important; left: 0; right: 0; }
-  .field-from .popover { width: auto !important; left: 0; right: 0; }
+  .field-from .popover, .field-area .popover { width: auto !important; left: 0; right: 0; }
   /* Long lists need the height: the picker becomes a sheet over the page. */
-  .field-from .popover { position: fixed; top: 12px; bottom: 12px; left: 12px; right: 12px; min-width: 0; max-width: none; display: flex; }
+  .field-from .popover, .field-area .popover {
+    position: fixed; top: 12px; bottom: 12px; left: 12px; right: 12px; min-width: 0; max-width: none; display: flex;
+  }
+  .search-top { margin-bottom: 8px; }
+  .direction-switch { flex-basis: 100%; }
+  .direction-option { min-height: 40px; padding-right: 10px; }
+  .direction-sub { display: none; }
   .origin-body { flex: 1; min-height: 0; }
   .origin-body .pick-list { flex: 1; max-height: none; }
   .origin-body .near-controls { flex: 1; min-height: 0; justify-content: flex-start; }
@@ -552,3 +579,10 @@ a.primary-button:hover { color: #fff; filter: brightness(.95); }
   .suggestion-skeleton, .suggestion-skeleton .skeleton-bar,
   .suggestion-skeleton .skeleton-dot { animation: none; }
 }
+
+/* Outbound search: which airport near home a row leaves from, and the airports picker. */
+.row-departure { color: var(--accent-strong); font-weight: 600; }
+.airport-row { align-items: center; }
+.airport-text { min-width: 0; gap: 1px; }
+.airport-text > .subtle { font-size: 12.5px; }
+.airports-reach { padding: 10px 4px 2px; border-top: 1px solid var(--line); gap: 6px; }

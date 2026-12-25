@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { InboundResponse } from '../src/api/types';
+import type { InboundResponse, OutboundResponse } from '../src/api/types';
 import {
   assignTiers, computeRows, SORTERS, tierForBin,
-  type OriginRow, type ResultContext, type ResultFilters,
+  type ResultRow, type ResultContext, type ResultFilters,
 } from '../src/lib/results';
 import { HOME_BY_NAME, MOCK_AIRPORTS } from '../src/data/places';
 import { estimateGround } from '../src/data/geo';
@@ -91,7 +91,7 @@ describe('computeRows', () => {
 
 describe('assignTiers', () => {
   const rowsWith = (values: number[]) =>
-    values.map(value => ({ value, tier: -1 })) as unknown as OriginRow[];
+    values.map(value => ({ value, tier: -1 })) as unknown as ResultRow[];
 
   it('merges repeated thresholds so bins rise strictly', () => {
     const rows = rowsWith([25, 25, 25, 25, 28, 28, 28, 45, 66, 95]);
@@ -119,7 +119,7 @@ describe('assignTiers', () => {
 
 describe('date sort', () => {
   it('puts the earliest departure first', () => {
-    const row = (departure_at: string, flight: number) => ({ fare: { departure_at }, flight }) as unknown as OriginRow;
+    const row = (departure_at: string, flight: number) => ({ fare: { departure_at }, flight }) as unknown as ResultRow;
     const rows = [row('2026-11-20T08:00:00Z', 10), row('2026-11-14T08:00:00Z', 90), row('2026-11-14T08:00:00Z', 50)];
     expect(rows.sort(SORTERS.date).map(r => r.flight)).toEqual([50, 90, 10]);
   });
@@ -135,5 +135,52 @@ describe('departure window', () => {
       computeRows(ctx({ response: windowed }), { ...noFilters, departWindow }).find(r => r.airport.iata === 'LYS')!;
     expect(lyon(null).flight).toBe(50);
     expect(lyon({ from: '2027-03-10', to: '2027-03-20' }).flight).toBe(126);
+  });
+});
+
+describe('outbound rows', () => {
+  const place = (iata: string, city: string, country: string, lat: number, lon: number) =>
+    ({ iata, name: city, city, country, lat, lon });
+  const outFare = (origin: string, destination: string, price: number, transfers = 0) =>
+    ({ ...fare(origin, price, transfers), destination });
+  const outbound: OutboundResponse = {
+    origin: 'LYS', currency: 'EUR',
+    fares: [
+      outFare('LYS', 'LON', 60), outFare('GVA', 'LON', 29), outFare('LYS', 'OPO', 40),
+      outFare('GVA', 'OPO', 34, 1), outFare('LYS', 'GVA', 90),
+    ],
+    airports: {
+      LYS: airport('LYS'), GVA: airport('GVA'), OPO: airport('OPO'),
+      LON: place('LON', 'London', 'United Kingdom', 51.507, -0.128),
+    },
+  };
+  const out = (over: Partial<ResultContext> = {}) => ctx({ direction: 'outbound', response: outbound, destination: null, ...over });
+
+  it('makes one row per destination with its cheapest flight from any airport', () => {
+    const rows = computeRows(out(), noFilters);
+    expect(rows.map(r => r.airport.iata).sort()).toEqual(['LON', 'OPO']);
+    const london = rows.find(r => r.airport.iata === 'LON')!;
+    expect([london.departure.iata, london.flight]).toEqual(['GVA', 29]);
+    expect(london.km).toBeGreaterThan(700);
+  });
+
+  it('skips a hop between two of the departure airports', () => {
+    expect(computeRows(out(), noFilters).some(r => r.airport.iata === 'GVA')).toBe(false);
+  });
+
+  it('picks the cheapest door to door once getting to the airport counts', () => {
+    const rows = computeRows(out({ home: HOME_BY_NAME.Lyon }), noFilters);
+    const porto = rows.find(r => r.airport.iata === 'OPO')!;
+    // €34 from Geneva plus the bus there and back costs more than €40 from Lyon plus a transfer.
+    expect(porto.departure.iata).toBe('LYS');
+    expect(porto.total).toBe(40 + 18);
+    const london = rows.find(r => r.airport.iata === 'LON')!;
+    expect(london.departure.iata).toBe('GVA');
+    expect(london.ground?.mode).toBe('bus');
+  });
+
+  it('limits destinations by area', () => {
+    const scope = { type: 'country' as const, countries: ['PT'] };
+    expect(computeRows(out(), { ...noFilters, scope }).map(r => r.airport.iata)).toEqual(['OPO']);
   });
 });

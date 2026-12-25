@@ -4,8 +4,8 @@
  *
  * The mapping is driven by the shape of AppState rather than a hand-kept list, so a new
  * primitive field in AppState is synced automatically. Only values that differ from the
- * defaults are written, except the destination and the active dates, which are always
- * written because their defaults move with today's date.
+ * defaults are written, except the fixed end of the search (the destination, or the home
+ * of an outbound search) and the active dates, whose defaults move with today's date.
  */
 import type { AppState } from '../state';
 import { END_OF_SPAN, upcomingMonths } from '../state';
@@ -21,7 +21,11 @@ const TRANSIENT_KEYS = new Set<keyof AppState>([
 
 /** Param names for AppState keys; keys not listed use their own name. */
 const PARAM_NAME: Partial<Record<keyof AppState, string>> = {
+  direction: 'dir',
   destination: 'to',
+  toArea: 'area',
+  airportsKm: 'nearKm',
+  airportsOff: 'skip',
   returnDate: 'return',
   departFrom: 'dayFrom',
   departTo: 'dayTo',
@@ -33,6 +37,7 @@ const PARAM_NAME: Partial<Record<keyof AppState, string>> = {
 
 /** Allowed values for fields whose type alone is not enough to reject a bad link. */
 const ALLOWED: Partial<Record<string, (value: string) => boolean>> = {
+  direction: v => v === 'inbound' || v === 'outbound',
   trip: v => v === 'round' || v === 'oneway',
   dateMode: v => v === 'flex' || v === 'exact',
   flexKind: v => v === 'weekend' || v === 'week' || v === 'custom',
@@ -50,6 +55,9 @@ const ALLOWED: Partial<Record<string, (value: string) => boolean>> = {
   // Checked item by item for list fields.
   'from.regions': v => v in REGION_BY_KEY,
   'from.countries': v => v in COUNTRY_BY_CODE,
+  'toArea.type': v => ['anywhere', 'region', 'country', 'near'].includes(v),
+  'toArea.regions': v => v in REGION_BY_KEY,
+  'toArea.countries': v => v in COUNTRY_BY_CODE,
 };
 
 /** Region keys that links made before the UN regions used, mapped to their nearest match. */
@@ -112,9 +120,12 @@ function sameValue(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-/** Fields whose default depends on today, so they are always written while in use. */
+/**
+ * Fields always written while in use: the fixed end of the search, so a link names it,
+ * and the dates, whose defaults depend on today.
+ */
 function alwaysWritten(state: AppState): Set<keyof AppState> {
-  const keys = new Set<keyof AppState>(['destination']);
+  const keys = new Set<keyof AppState>([state.direction === 'outbound' ? 'home' : 'destination']);
   if (state.dateMode === 'flex') keys.add('month');
   else {
     keys.add('depart');

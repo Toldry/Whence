@@ -1,7 +1,8 @@
 import { useRef } from 'react';
 import { MOCK_AIRPORTS } from '../data/places';
 import { formatAge, formatDuration, formatMoney, km } from '../lib/format';
-import { STALE_ROW_HOURS, type OriginRow } from '../lib/results';
+import { anchorLabel, type SearchAnchor } from '../lib/anchor';
+import { STALE_ROW_HOURS, type ResultRow } from '../lib/results';
 import type { Store } from '../state';
 import { ACCENT, TIERS } from '../theme';
 import { InboundMap, type MapApi } from './InboundMap';
@@ -11,9 +12,11 @@ import { Icon } from './ui';
 const CARD_WIDTH = 300;
 const HALF_CARD = CARD_WIDTH / 2 + 12;
 
-export function MapPanel({ store, rows, status, legend, priceCaption }: {
+export function MapPanel({ store, anchor, rows, status, legend, priceCaption }: {
   store: Store;
-  rows: OriginRow[];
+  /** The fixed end of the search; null until one is chosen. */
+  anchor: SearchAnchor | null;
+  rows: ResultRow[];
   status: ListStatus;
   legend: { color: string; label: string }[];
   priceCaption: string;
@@ -21,14 +24,15 @@ export function MapPanel({ store, rows, status, legend, priceCaption }: {
   const { state: s, set } = store;
   const apiRef = useRef<MapApi | null>(null);
   const money = (v: number) => formatMoney(v, s.currency);
-  const destination = s.destination;
+  const outbound = anchor?.direction === 'outbound';
   const home = s.includeGround ? s.home : null;
   const showing = status.kind === 'rows';
 
   const notice = status.kind === 'loading' ? { icon: 'history', text: 'Loading cached prices…' }
     : status.kind === 'error' ? { icon: 'error', text: 'Prices unavailable right now' }
-      : status.kind === 'empty' ? { icon: 'search', text: 'No airports to show' }
-        : status.kind === 'no-destination' ? { icon: 'flight_land', text: 'Choose a destination' } : null;
+      : status.kind === 'empty' ? { icon: 'search', text: outbound ? 'No places to show' : 'No airports to show' }
+        : status.kind === 'no-destination' ? { icon: 'flight_land', text: 'Choose a destination' }
+          : status.kind === 'no-origin' ? { icon: 'flight_takeoff', text: 'Choose an airport to fly from' } : null;
 
   // The card follows a hovered marker, otherwise the selected one.
   const selectedId = rows.some(r => r.airport.iata === s.selectedId) ? s.selectedId : null;
@@ -40,14 +44,20 @@ export function MapPanel({ store, rows, status, legend, priceCaption }: {
   return (
     <div className="map-panel">
       <InboundMap
-        items={showing ? rows.map(r => ({
+        items={showing && anchor ? rows.map(r => ({
           id: r.airport.iata, lat: r.airport.lat, lon: r.airport.lon, label: money(r.value), tier: r.tier, value: r.value,
+          arcEnd: outbound ? r.departure : anchor, groundEnd: r.departure,
         })) : []}
         tiers={TIERS}
-        destination={destination ? { iata: destination.iata, city: destination.city, lat: destination.lat, lon: destination.lon } : null}
-        home={home}
+        anchor={anchor ? {
+          key: outbound ? `home:${anchor.lat},${anchor.lon}` : anchor.iata ?? anchor.name,
+          label: anchorLabel(anchor), icon: outbound ? 'home' : 'flight_land', lat: anchor.lat, lon: anchor.lon,
+        } : null}
+        home={outbound ? null : home}
+        groundFrom={home}
+        dots={outbound ? anchor.departures : []}
         loading={status.kind === 'loading'}
-        skeleton={MOCK_AIRPORTS.filter(a => a.iata !== destination?.iata)}
+        skeleton={MOCK_AIRPORTS.filter(a => a.iata !== anchor?.iata)}
         hoverId={s.hoverId}
         selectedId={selectedId}
         focusId={cardId}
@@ -65,7 +75,8 @@ export function MapPanel({ store, rows, status, legend, priceCaption }: {
           <div className="map-control-sep" />
           <button type="button" title="Zoom out" onClick={() => apiRef.current?.zoomOut()}><Icon name="remove" size={20} /></button>
         </div>
-        <button type="button" className="map-control-single" title="Show all origins" onClick={() => apiRef.current?.fitAll()}>
+        <button type="button" className="map-control-single" title={outbound ? 'Show all destinations' : 'Show all origins'}
+          onClick={() => apiRef.current?.fitAll()}>
           <Icon name="fit_screen" size={20} />
         </button>
       </div>
@@ -83,10 +94,11 @@ export function MapPanel({ store, rows, status, legend, priceCaption }: {
         </div>
       )}
 
-      {cardRow && focus && destination && (
+      {cardRow && focus && anchor && (
         <RouteCard
           row={cardRow} focus={focus} pinned={cardId === selectedId && (!hoverId || hoverId === selectedId)}
-          destination={destination} home={home} money={money} round={s.trip === 'round'} caption={priceCaption}
+          arrival={outbound ? cardRow.airport : { iata: anchor.iata ?? '', city: anchor.name }}
+          home={home} money={money} round={s.trip === 'round'} caption={priceCaption}
           onClose={() => set({ selectedId: null })}
         />
       )}
@@ -94,11 +106,12 @@ export function MapPanel({ store, rows, status, legend, priceCaption }: {
   );
 }
 
-function RouteCard({ row, focus, pinned, destination, home, money, round, caption, onClose }: {
-  row: OriginRow;
+function RouteCard({ row, focus, pinned, arrival, home, money, round, caption, onClose }: {
+  row: ResultRow;
   focus: { x: number; y: number; w: number; h: number };
   pinned: boolean;
-  destination: { iata: string; city: string };
+  /** Where the flight lands: the search's destination, or the row's place on an outbound search. */
+  arrival: { iata: string; city: string };
   home: { name: string } | null;
   money(v: number): string;
   round: boolean;
@@ -130,7 +143,7 @@ function RouteCard({ row, focus, pinned, destination, home, money, round, captio
       <div className="route-card-head">
         <div className="grow column">
           <div className="row-title"><span className="card-city">{row.airport.city}</span><span className="row-code">{row.airport.iata}</span></div>
-          <span className="subtle">{row.airport.name} → {destination.city} · {km(row.km)}</span>
+          <span className="subtle">{row.departure.name} → {arrival.city} · {km(row.km)}</span>
         </div>
         {pinned && <button type="button" className="round-icon-button" title="Close" onClick={onClose}><Icon name="close" /></button>}
       </div>
@@ -157,9 +170,9 @@ function RouteCard({ row, focus, pinned, destination, home, money, round, captio
       )}
       {row.ground && mode && home ? (
         <div className="card-total">
-          <div className="card-line"><span><Icon name="flight" size={15} className="muted" />Flight {row.airport.iata} → {destination.iata}</span><strong>{money(row.flight)}</strong></div>
+          <div className="card-line"><span><Icon name="flight" size={15} className="muted" />Flight {row.departure.iata} → {arrival.iata}</span><strong>{money(row.flight)}</strong></div>
           <div className="card-line"><span><Icon name={mode.icon} size={15} className="muted" />
-            <span>{row.ground.mode === 'transfer' ? `${home.name} to the airport` : `${home.name} → ${row.airport.city} by ${mode.verb}`} · {formatDuration(row.ground.minutes)}{round ? ' each way, priced both ways' : ''}</span></span>
+            <span>{row.ground.mode === 'transfer' ? `${home.name} to the airport` : `${home.name} → ${row.departure.city} by ${mode.verb}`} · {formatDuration(row.ground.minutes)}{round ? ' each way, priced both ways' : ''}</span></span>
             <strong>{money(row.groundCost)}</strong></div>
           <div className="card-sep" />
           <div className="card-line card-sum"><span>Total trip</span><span>{money(row.total)}</span></div>

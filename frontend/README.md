@@ -27,7 +27,13 @@ $env:VITE_API_BASE="http://localhost:8787"; npm run dev
 
 Other scripts: `npm run build`, `npm test`, `npm run typecheck`.
 
-The "From" picker lists every country with an airport, grouped by UN geoscheme (M49)
+The "Where from?" / "Where to?" switch at the top of the search picks which end is fixed.
+"Where from?" is the original search: one destination, every origin. "Where to?" turns it
+around: the From field is a home city plus the airports near it (from
+`GET /api/airports/near`), the To field picks an area the way the inbound From field does, and
+each destination keeps its cheapest door-to-door option across those airports.
+
+The area pickers list every country with an airport, grouped by UN geoscheme (M49)
 subregion. That list lives in `src/data/countries.generated.ts`; after refreshing the back
 end's reference data (`npm run build:reference` in `backend/`), regenerate it with
 `npm run build:countries`.
@@ -38,14 +44,15 @@ Demo the edge states with the mock: `?mock=error`, `?mock=empty`, `?mock=slow`.
 
 | Path | What it is |
 |------|------------|
-| `src/api/types.ts` | The API contract (`/api/inbound`, `/api/places`), Travelpayouts-style field names |
+| `src/api/types.ts` | The API contract (`/api/inbound`, `/api/outbound`, `/api/places`, `/api/airports/near`), Travelpayouts-style field names |
 | `src/api/mockFareSource.ts` | In-browser mock that returns the exact response shape |
 | `src/api/httpFareSource.ts` | Real client; selected when `VITE_API_BASE` is set |
-| `src/lib/results.ts` | Pure logic: filters, cheapest-per-origin, ground cost, price tiers |
+| `src/lib/results.ts` | Pure logic: filters, cheapest per origin (or per destination), ground cost, price tiers |
+| `src/lib/useFareSearch.ts` | Runs either direction's search; an outbound one asks once per nearby airport |
 | `src/data/geo.ts` | Distance, flight-time and ground-transport estimates |
 | `src/components/` | Search panel, filter bar, results list, map panel, Leaflet controller |
 
-The contract lives in [`docs/inbound-api.md`](../docs/inbound-api.md) (v0.2).
+The contract lives in [`docs/inbound-api.md`](../docs/inbound-api.md) (v0.3).
 
 ## Known estimates
 

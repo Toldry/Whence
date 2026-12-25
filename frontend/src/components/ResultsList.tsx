@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { formatAge, formatDay, formatDuration, formatMoney } from '../lib/format';
-import { STALE_ROW_HOURS, type OriginRow, type SortKey } from '../lib/results';
+import { departureLabel, type SearchAnchor } from '../lib/anchor';
+import { STALE_ROW_HOURS, type ResultRow, type SortKey } from '../lib/results';
 import type { Store } from '../state';
 import { TIERS } from '../theme';
 import { Dropdown, Icon, OptionList } from './ui';
@@ -15,6 +16,8 @@ export const GROUND_MODE = {
 export interface EmptySuggestion { label: string; note: string; pick(): void }
 export type ListStatus =
   | { kind: 'no-destination' }
+  /** An outbound search with every nearby airport left out, or none found. */
+  | { kind: 'no-origin'; body: string; fix: EmptySuggestion | null }
   | { kind: 'loading' }
   | { kind: 'error' }
   | { kind: 'empty'; title: string; body: string; suggestions: EmptySuggestion[] }
@@ -28,9 +31,12 @@ export const SORT_LABELS: Record<SortKey, [string, string]> = {
   fresh: ['Freshest', 'Most recently found'],
 };
 
-export function ResultsList({ store, rows, status, sortKey, ageNote, showStaleBanner, onRetry, destinationPicks, priceCaption }: {
+export function ResultsList({
+  store, anchor, rows, status, sortKey, ageNote, showStaleBanner, onRetry, destinationPicks, priceCaption,
+}: {
   store: Store;
-  rows: OriginRow[];
+  anchor: SearchAnchor | null;
+  rows: ResultRow[];
   status: ListStatus;
   sortKey: SortKey;
   ageNote: string;
@@ -43,7 +49,9 @@ export function ResultsList({ store, rows, status, sortKey, ageNote, showStaleBa
   const listRef = useRef<HTMLDivElement>(null);
   const money = (v: number) => formatMoney(v, s.currency);
   const hasHome = s.includeGround;
-  const destination = s.destination;
+  const outbound = anchor?.direction === 'outbound';
+  // Name the departure airport on each row once there is more than one to choose from.
+  const showDeparture = outbound && (anchor?.departures.length ?? 0) > 1;
 
   // When a marker is picked on the map, bring its row into view.
   const lastSelected = useRef<string | null>(null);
@@ -64,14 +72,10 @@ export function ResultsList({ store, rows, status, sortKey, ageNote, showStaleBa
 
   return (
     <aside className="sidebar">
-      {destination && (
+      {anchor && status.kind !== 'no-origin' && (
         <div className="list-head">
           <div className="list-head-top">
-            <h1 className="list-title">
-              {status.kind === 'loading' ? `Finding flights to ${destination.city}…`
-                : status.kind === 'error' ? `Flights to ${destination.city}`
-                : `${rows.length} ${rows.length === 1 ? 'airport' : 'airports'} with flights to ${destination.city}`}
-            </h1>
+            <h1 className="list-title">{listTitle(anchor, status, rows.length)}</h1>
             <Dropdown open={s.popover === 'sort'} onToggle={() => togglePopover('sort')} align="right" width={220}
               triggerClassName="ghost-button small"
               trigger={<><Icon name="sort" className="muted" />{SORT_LABELS[sortKey][0]}<Icon name="expand_more" className="muted" /></>}>
@@ -121,6 +125,9 @@ export function ResultsList({ store, rows, status, sortKey, ageNote, showStaleBa
                       {row.via && <> in {row.via.city}</>}
                       {' · '}{formatDuration(row.durationMinutes)}
                       {row.fare.airlines.length > 0 && <> · {row.fare.airlines.join(', ')}</>}
+                      {showDeparture && anchor && (
+                        <> · <span className="row-departure">from {departureLabel(row.departure, anchor.departures)}</span></>
+                      )}
                     </div>
                     {row.via && (
                       <div className="self-transfer-note" title={SELF_TRANSFER_WARNING}>
@@ -172,6 +179,19 @@ export function ResultsList({ store, rows, status, sortKey, ageNote, showStaleBa
           </div>
         )}
 
+        {status.kind === 'no-origin' && (
+          <div className="state-panel">
+            <Icon name="flight_takeoff" size={32} className="accent" />
+            <div className="state-title">Which airport will you fly from?</div>
+            <div className="state-body">{status.body}</div>
+            {status.fix && (
+              <button type="button" className="suggestion" onClick={status.fix.pick}>
+                <span>{status.fix.label}</span><span className="subtle">{status.fix.note}</span>
+              </button>
+            )}
+          </div>
+        )}
+
         {status.kind === 'empty' && (
           <div className="state-panel">
             <Icon name="search" size={30} className="faint" />
@@ -203,6 +223,17 @@ export function ResultsList({ store, rows, status, sortKey, ageNote, showStaleBa
 export const SELF_TRANSFER_WARNING = 'Whence joined two separate tickets here. No airline guarantees the '
   + 'connection: if the first flight is late you may miss the second and have to pay for a new ticket. '
   + 'Bags are not checked through, and you may need a transit visa to collect them and check in again.';
+
+function listTitle(anchor: SearchAnchor, status: ListStatus, count: number): string {
+  if (anchor.direction === 'outbound') {
+    if (status.kind === 'loading') return `Finding flights from ${anchor.name}…`;
+    if (status.kind === 'error') return `Flights from ${anchor.name}`;
+    return `${count} ${count === 1 ? 'place' : 'places'} to go from ${anchor.name}`;
+  }
+  if (status.kind === 'loading') return `Finding flights to ${anchor.name}…`;
+  if (status.kind === 'error') return `Flights to ${anchor.name}`;
+  return `${count} ${count === 1 ? 'airport' : 'airports'} with flights to ${anchor.name}`;
+}
 
 export function stopsLabel(transfers: number): string {
   return transfers === 0 ? 'Nonstop' : transfers === 1 ? '1 stop' : `${transfers} stops`;
