@@ -4,6 +4,7 @@ import { departureLabel, type SearchAnchor } from '../lib/anchor';
 import { STALE_ROW_HOURS, type ResultRow, type SortKey } from '../lib/results';
 import type { Store } from '../state';
 import { TIERS } from '../theme';
+import { BagTags } from './BagTags';
 import { Dropdown, Icon, OptionList } from './ui';
 
 export const GROUND_MODE = {
@@ -52,6 +53,7 @@ export function ResultsList({
   const outbound = anchor?.direction === 'outbound';
   // Name the departure airport on each row once there is more than one to choose from.
   const showDeparture = outbound && (anchor?.departures.length ?? 0) > 1;
+  const bags = { cabin: s.bagCabin, checked: s.bagChecked };
 
   // When a marker is picked on the map, bring its row into view.
   const lastSelected = useRef<string | null>(null);
@@ -148,9 +150,24 @@ export function ResultsList({
                     </span>
                     <span className="price-caption">{hasHome ? 'total trip' : priceCaption}</span>
                   </div>
+                  <BagTags baggage={row.fare.baggage} chosen={bags} money={money} round={s.trip === 'round'} />
+                  {(row.bagCost > 0 || row.bagsUnpriced.length > 0) && (
+                    <div className="breakdown">
+                      <span className="breakdown-part"><Icon name="flight" size={15} className="muted" /><strong>{money(row.ticket)}</strong> ticket</span>
+                      {row.bagCost > 0 && <>
+                        <span className="faint">+</span>
+                        <span className="breakdown-part"><Icon name="luggage" size={15} className="muted" /><strong>{money(row.bagCost)}</strong> bags (est.)</span>
+                      </>}
+                      {row.bagsUnpriced.length > 0 && (
+                        <span className="breakdown-warning" title="This fare doesn’t include the bag, and we have no typical fee for this airline, so the price leaves it out.">
+                          <Icon name="warning" size={15} />{unpricedLabel(row.bagsUnpriced)} not priced
+                        </span>
+                      )}
+                    </div>
+                  )}
                   {row.ground && mode && (
                     <div className="breakdown">
-                      <span className="breakdown-part"><Icon name="flight" size={15} className="muted" /><strong>{money(row.flight)}</strong> flight</span>
+                      <span className="breakdown-part"><Icon name="flight" size={15} className="muted" /><strong>{money(row.flight)}</strong> {row.bagCost > 0 ? 'flight + bags' : 'flight'}</span>
                       <span className="faint">+</span>
                       <span className="breakdown-part"><Icon name={mode.icon} size={15} className="muted" /><strong>{money(row.groundCost)}</strong> {mode.label}</span>
                       <span className="faint">=</span>
@@ -163,6 +180,7 @@ export function ResultsList({
             })}
             <p className="list-footnote">
               Prices are cached from recent searches, not live fares. Ground costs are estimates for the cheapest usual option.
+              {(s.bagCabin || s.bagChecked) && ' Bag fees are estimates of each airline’s usual price.'}
               {(s.adults + s.children + s.infants > 1 || s.cabin !== 'Economy') && ' Cabin and group prices are scaled estimates.'}
             </p>
           </>
@@ -233,6 +251,10 @@ function listTitle(anchor: SearchAnchor, status: ListStatus, count: number): str
   if (status.kind === 'loading') return `Finding flights to ${anchor.name}…`;
   if (status.kind === 'error') return `Flights to ${anchor.name}`;
   return `${count} ${count === 1 ? 'airport' : 'airports'} with flights to ${anchor.name}`;
+}
+
+export function unpricedLabel(kinds: string[]): string {
+  return kinds.length > 1 ? 'Bags' : kinds[0] === 'cabin' ? 'Cabin bag' : 'Checked bag';
 }
 
 export function stopsLabel(transfers: number): string {

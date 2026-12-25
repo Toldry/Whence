@@ -88,6 +88,8 @@ export function FilterBar({ store, ranges }: { store: Store; ranges: FilterRange
 
       <div className="divider" />
 
+      <BagPicker store={store} />
+
       <button type="button" className={`chip switch-chip ${s.includeGround ? 'is-active' : ''}`} role="switch"
         aria-checked={s.includeGround}
         onClick={() => set(st => ({
@@ -104,6 +106,46 @@ export function FilterBar({ store, ranges }: { store: Store; ranges: FilterRange
       {/* An outbound search sets home in its From field. */}
       {s.includeGround && s.direction === 'inbound' && <HomePicker store={store} />}
     </div>
+  );
+}
+
+function BagPicker({ store }: { store: Store }) {
+  const { state: s, set, togglePopover } = store;
+  const label = s.bagCabin && s.bagChecked ? 'Cabin + checked bag'
+    : s.bagCabin ? 'Cabin bag' : s.bagChecked ? 'Checked bag' : 'Bags';
+  const toggle = (key: 'bagCabin' | 'bagChecked') => set(st => ({
+    [key]: !st[key],
+    // Prices move when bags are added, so an old price limit would hide the wrong rows.
+    maxPrice: null,
+  }));
+  return (
+    <Dropdown open={s.popover === 'bags'} onToggle={() => togglePopover('bags')} width={320}
+      triggerClassName={`chip chip-drop ${s.bagCabin || s.bagChecked ? 'is-active' : ''}`}
+      trigger={<><Icon name="luggage" className="muted" />{label}<Icon name="expand_more" /></>}>
+      <div className="popover-body">
+        <p className="popover-explainer">
+          Many cheap fares include only a small bag that fits under the seat. Pick what you’re bringing
+          and each price adds the airline’s usual fee for it, per traveller and each way.
+        </p>
+        <label className="check-row">
+          <input type="checkbox" checked={s.bagCabin} onChange={() => toggle('bagCabin')} />
+          <Icon name="carry_on_bag" className="muted" />
+          <span className="grow"><span className="strong">Cabin bag</span>
+            <span className="subtle block">Full-size carry-on for the overhead locker, about 10 kg</span></span>
+        </label>
+        <label className="check-row">
+          <input type="checkbox" checked={s.bagChecked} onChange={() => toggle('bagChecked')} />
+          <Icon name="luggage" className="muted" />
+          <span className="grow"><span className="strong">Checked bag</span>
+            <span className="subtle block">One bag in the hold, about 20–23 kg</span></span>
+        </label>
+        <p className="popover-explainer subtle-note">
+          Whether a bag is included comes from the cached fare. Fees are estimates from each airline’s
+          typical prices, and low-cost airlines change them by route and date. Fares we can’t price a
+          bag for are marked and keep their ticket price. Cabins above economy count bags as included.
+        </p>
+      </div>
+    </Dropdown>
   );
 }
 

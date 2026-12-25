@@ -58,6 +58,25 @@ export interface Fare {
   link: string;
   /** Two separate tickets joined at a hub by the back end; no airline protects the connection. */
   self_transfer?: SelfTransfer | null;
+  /** What the cached fare includes for bags; absent or null when unknown. */
+  baggage?: FareBaggage | null;
+}
+
+/**
+ * Bags on the cached fare. Inclusion is read from the fare; the fees are the back end's
+ * estimates, in EUR, per traveller, for every flight on the ticket (both ways on round trips).
+ */
+export interface FareBaggage {
+  /** Full-size cabin bag for the overhead locker; null when unknown. */
+  cabin_bag: boolean | null;
+  /** At least one checked (hold) bag; null when unknown. */
+  checked_bag: boolean | null;
+  checked_bag_pieces: number | null;
+  /** Per bag. */
+  checked_bag_kg: number | null;
+  /** 0 when included; null when unknown or not sold on its own. */
+  cabin_bag_fee: number | null;
+  checked_bag_fee: number | null;
 }
 
 export interface SelfTransfer {
@@ -76,6 +95,7 @@ export interface SelfTransferLeg {
   price: number;
   airlines: string[];
   link: string;
+  baggage?: FareBaggage | null;
 }
 
 export interface AirportInfo {

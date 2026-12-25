@@ -36,6 +36,16 @@ export interface Travellers {
   infants: number;
 }
 
+/** Bags the traveller is bringing; each one's estimated fee is added to the flight price. */
+export interface BagChoice {
+  /** A full-size cabin bag (overhead locker). */
+  cabin: boolean;
+  /** One checked bag. */
+  checked: boolean;
+}
+
+export const NO_BAGS: BagChoice = { cabin: false, checked: false };
+
 export interface ResultFilters {
   /** Limits the open side: origins of an inbound search, destinations of an outbound one. */
   scope: OriginScope;
@@ -69,6 +79,8 @@ export interface ResultContext {
   travellers: Travellers;
   /** Home city for the "getting to the airport" estimate, or null when the toggle is off. */
   home: HomeCity | null;
+  /** Bags to price in; absent means none. */
+  bags?: BagChoice;
   now: number;
 }
 
@@ -81,7 +93,16 @@ export interface FareOption {
   /** Flight distance. */
   km: number;
   durationMinutes: number;
-  /** Flight price for the whole party, EUR. */
+  /** Ticket price for the whole party, EUR, before any bags. */
+  ticket: number;
+  /** Estimated fees for the chosen bags, whole party, EUR; 0 when none are chosen or all are included. */
+  bagCost: number;
+  /**
+   * The chosen bags whose fee is unknown for this fare, so bagCost leaves them out.
+   * Empty when every chosen bag is priced or included.
+   */
+  bagsUnpriced: (keyof BagChoice)[];
+  /** Ticket plus bags for the whole party, EUR. Filters and sorting use this. */
   flight: number;
   ageHours: number | null;
   /** The hub when the fare is a self-transfer on separate tickets, else null. */
@@ -99,6 +120,30 @@ export interface ResultRow extends FareOption {
   nonstopAlternative: FareOption | null;
   /** 0 (cheapest fifth) to 4 (priciest fifth). */
   tier: number;
+}
+
+/** Travellers who bring bags: infants on a lap get no allowance to add to. */
+export function bagTravellers(t: Travellers): number {
+  return t.adults + t.children;
+}
+
+/**
+ * Estimated fees for the chosen bags on one fare, for the whole party. Cabins above
+ * economy include both kinds of bag on almost every airline, so they add nothing.
+ */
+export function bagCostFor(
+  fare: Fare, bags: BagChoice, cabin: string, travellers: Travellers,
+): { bagCost: number; bagsUnpriced: (keyof BagChoice)[] } {
+  const chosen = (['cabin', 'checked'] as const).filter(kind => bags[kind]);
+  if (!chosen.length || cabin !== 'Economy') return { bagCost: 0, bagsUnpriced: [] };
+  let perTraveller = 0;
+  const bagsUnpriced: (keyof BagChoice)[] = [];
+  for (const kind of chosen) {
+    const fee = kind === 'cabin' ? fare.baggage?.cabin_bag_fee : fare.baggage?.checked_bag_fee;
+    if (fee == null) bagsUnpriced.push(kind);
+    else perTraveller += fee;
+  }
+  return { bagCost: perTraveller * bagTravellers(travellers), bagsUnpriced };
 }
 
 export function passengerFactor(t: Travellers): number {
@@ -135,10 +180,13 @@ export function fareOptions(ctx: ResultContext): FareOption[] {
     const departure = outbound ? response.airports[fare.origin] : airport;
     if (!airport || !departure) continue;
     const km = distanceKm(departure, outbound ? airport : destination!);
+    const ticket = fare.price * scale;
+    const { bagCost, bagsUnpriced } = bagCostFor(fare, ctx.bags ?? NO_BAGS, ctx.cabin, ctx.travellers);
     options.push({
       fare, airport, departure, km,
       durationMinutes: fare.duration_minutes ?? estimateFlightMinutes(km, fare.transfers),
-      flight: fare.price * scale,
+      ticket, bagCost, bagsUnpriced,
+      flight: ticket + bagCost,
       ageHours: fare.found_at ? (ctx.now - Date.parse(fare.found_at)) / 3.6e6 : null,
       via: fare.self_transfer ? response.airports[fare.self_transfer.via] ?? null : null,
     });

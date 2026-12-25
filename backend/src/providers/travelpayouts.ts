@@ -4,7 +4,8 @@ import type {
   TripQuery,
 } from '../types.ts';
 import type { ReferenceData } from './reference-data.ts';
-import { pairSelfTransfers, toLeg, type PairedTrip } from './self-transfer.ts';
+import { baggageOf, combineBaggage } from './baggage.ts';
+import { pairSelfTransfers, toLeg, type LegRow, type PairedTrip } from './self-transfer.ts';
 
 /**
  * Travelpayouts / Aviasales Data API (cached prices, free with a token).
@@ -225,6 +226,7 @@ export class TravelpayoutsProvider implements FareProvider {
         link: this.withMarker(row.link
           ? this.options.linkBaseUrl + (row.link.startsWith('/') ? '' : '/') + row.link
           : this.searchLink(origin, destination, departDate, returnDate)),
+        baggage: this.baggageOf(row, query.trip === 'round' ? 2 : 1),
       });
     }
 
@@ -314,8 +316,8 @@ export class TravelpayoutsProvider implements FareProvider {
       ? this.options.linkBaseUrl + (row.link.startsWith('/') ? '' : '/') + row.link
       : this.searchLink(row.origin_airport || row.origin, row.destination_airport || row.destination,
         datePart(row.departure_at), null));
-    const first = toLeg(trip.first, airlineName, legLink(trip.first));
-    const second = toLeg(trip.second, airlineName, legLink(trip.second));
+    const first = { ...toLeg(trip.first, airlineName, legLink(trip.first)), baggage: this.baggageOf(trip.first, 1) };
+    const second = { ...toLeg(trip.second, airlineName, legLink(trip.second)), baggage: this.baggageOf(trip.second, 1) };
     const seen = [searchDateOf(trip.first.link), searchDateOf(trip.second.link)];
     return {
       origin: trip.origin,
@@ -330,7 +332,19 @@ export class TravelpayoutsProvider implements FareProvider {
       found_at: seen.includes(null) ? null : seen.sort()[0]!,
       link: this.withMarker(this.searchLink(trip.origin, query.destination, trip.departDate, null)),
       self_transfer: { via: trip.via, layover_minutes: trip.layoverMinutes, legs: [first, second] },
+      baggage: combineBaggage([first.baggage, second.baggage]),
     };
+  }
+
+  /** Bags on one cached ticket; `flights` is 2 for a round trip. */
+  private baggageOf(row: LegRow, flights: number) {
+    const reference = this.options.referenceData;
+    const from = reference.describe(row.origin_airport || row.origin);
+    const to = reference.describe(row.destination_airport || row.destination);
+    return baggageOf({
+      link: row.link, airline: row.airline, flights, currency: this.options.currency,
+      km: from && to ? distanceKm(from, to) : null,
+    });
   }
 
   /** "auto" asks the market of the anchor's country. */

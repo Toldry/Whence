@@ -6,7 +6,7 @@ import type { FitRequest, FocusPoint } from './components/InboundMap';
 
 export type PopoverKey =
   | 'currency' | 'trip' | 'pax' | 'cabin' | 'from' | 'to' | 'area' | 'dates'
-  | 'stops' | 'price' | 'airlines' | 'duration' | 'home' | 'sort' | 'groundInfo';
+  | 'stops' | 'price' | 'airlines' | 'duration' | 'bags' | 'home' | 'sort' | 'groundInfo';
 
 /** A set of places: anywhere, some regions or countries, or a circle around a city. */
 export interface AreaState {
@@ -58,6 +58,9 @@ export interface AppState {
   maxPrice: number | null;
   airlines: string[];
   maxDurationHours: number | null;
+  /** Price in an estimated fee for a full-size cabin bag, and for one checked bag. */
+  bagCabin: boolean;
+  bagChecked: boolean;
   includeGround: boolean;
   /**
    * Where the "getting to the airport" estimate starts: a preset or any searched-for city.
@@ -181,7 +184,7 @@ export function initialState(): AppState {
     monthTo: '', departFrom: 1, departTo: END_OF_SPAN,
     depart: `${month}-12`, returnDate: `${month}-15`,
     adults: 1, children: 0, infants: 0, cabin: 'Economy',
-    stops: 'any', maxPrice: null, airlines: [], maxDurationHours: null,
+    stops: 'any', maxPrice: null, airlines: [], maxDurationHours: null, bagCabin: false, bagChecked: false,
     includeGround: true, home: HOME_BY_NAME.Lyon, sort: 'total', currency: 'EUR',
     hoverId: null, selectedId: null, focusPoint: null, fitRequest: null, popover: null,
     mobileView: 'list',

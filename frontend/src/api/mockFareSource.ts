@@ -5,7 +5,8 @@
  * Demo switches via the page URL: ?mock=error | empty | slow
  */
 import type {
-  AirportInfo, Fare, FareSource, InboundQuery, InboundResponse, OutboundQuery, OutboundResponse, TripQuery,
+  AirportInfo, Fare, FareBaggage, FareSource, InboundQuery, InboundResponse, OutboundQuery, OutboundResponse,
+  TripQuery,
 } from './types';
 import { distanceKm } from '../data/geo';
 import { DESTINATIONS, DESTINATION_BY_IATA, MOCK_AIRPORTS } from '../data/places';
@@ -68,6 +69,33 @@ const AIRLINE_POOL_BY_REGION: Record<string, string[]> = {
   southern: ['ITA Airways', 'Aegean', 'Ryanair', 'Turkish Airlines'],
   na: ['Delta', 'United', 'American Airlines', 'Air Canada', 'Air Transat'],
 };
+
+/**
+ * Bag fees per flight in EUR for the mock airlines, mirroring the back end's table:
+ * [cabin bag fee, or null when a cabin bag is included; checked bag fee short haul; long haul].
+ */
+const MOCK_BAG_FEES: Record<string, [number | null, number, number]> = {
+  Ryanair: [20, 35, 35], easyJet: [15, 30, 30], 'Wizz Air': [18, 28, 28], Vueling: [15, 30, 30],
+  Transavia: [15, 30, 30], Eurowings: [15, 30, 30], Norwegian: [15, 30, 30], 'Aer Lingus': [15, 30, 30],
+  Delta: [null, 33, 70], 'American Airlines': [null, 33, 70],
+};
+const FULL_SERVICE_BAG_FEES: [null, number, number] = [null, 40, 70];
+
+/** Low-cost fares carry no bags; full-service fares a cabin bag, plus a checked one on long haul. */
+function mockBaggage(airline: string | undefined, km: number, flights: number): FareBaggage | null {
+  if (!airline || airline === 'Unknown') return null;
+  const [cabinFee, checkedShort, checkedLong] = MOCK_BAG_FEES[airline] ?? FULL_SERVICE_BAG_FEES;
+  const longHaul = km >= 3500;
+  const checkedIncluded = cabinFee === null && longHaul && !(airline in MOCK_BAG_FEES);
+  return {
+    cabin_bag: cabinFee === null,
+    checked_bag: checkedIncluded,
+    checked_bag_pieces: checkedIncluded ? 1 : null,
+    checked_bag_kg: checkedIncluded ? 23 : null,
+    cabin_bag_fee: cabinFee === null ? 0 : cabinFee * flights,
+    checked_bag_fee: checkedIncluded ? 0 : (longHaul ? checkedLong : checkedShort) * flights,
+  };
+}
 
 const MONTH_MULTIPLIER: Record<string, number> = {
   '01': 0.86, '02': 0.88, '03': 1, '04': 1.12, '05': 1.06, '06': 1.22,
@@ -182,6 +210,7 @@ function routeFares(query: TripQuery, from: AirportInfo, to: AirportInfo, now: n
       duration_minutes: null,
       found_at: new Date(now - ageHours * HOUR_MS).toISOString(),
       link: `https://www.aviasales.com/search/${from.iata}${ddmm(departure)}${to.iata}${ddmm(returnDate)}1`,
+      baggage: mockBaggage(s.airlines[0], distanceKm(from, to), query.trip === 'round' ? 2 : 1),
     };
   });
 }
