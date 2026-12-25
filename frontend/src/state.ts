@@ -1,14 +1,16 @@
 import type { DateMode, FlexKind, TripType } from './api/types';
 import type { Destination, HomeCity } from './data/places';
 import { DESTINATION_BY_IATA, HOME_BY_NAME } from './data/places';
-import type { OriginScope, SortKey, StopsFilter } from './lib/results';
+import type { Direction, OriginScope, SortKey, StopsFilter } from './lib/results';
 import type { FitRequest, FocusPoint } from './components/InboundMap';
 
 export type PopoverKey =
-  | 'currency' | 'trip' | 'pax' | 'cabin' | 'from' | 'to' | 'dates'
+  /** `place` is the search box for the fixed side; `area` the picker for the open side. */
+  | 'currency' | 'trip' | 'pax' | 'cabin' | 'place' | 'area' | 'dates'
   | 'stops' | 'price' | 'airlines' | 'duration' | 'bags' | 'home' | 'sort' | 'groundInfo';
 
-export interface FromState {
+/** A set of places: anywhere, some regions or countries, or a circle around a city. */
+export interface AreaState {
   type: OriginScope['type'];
   /** Continent or subregion keys from data/regions.ts. */
   regions: string[];
@@ -22,8 +24,16 @@ export interface FromState {
 }
 
 export interface AppState {
+  /** Which side of the trip is fixed; see Direction. */
+  direction: Direction;
+  /** Inbound: where you are going. */
   destination: Destination | null;
-  from: FromState;
+  /** Inbound: where you may fly from. */
+  from: AreaState;
+  /** Outbound: where you leave from. */
+  origin: Destination | null;
+  /** Outbound: where you may go. */
+  toArea: AreaState;
   trip: TripType;
   dateMode: DateMode;
   flexKind: FlexKind;
@@ -143,7 +153,18 @@ export function departWindow(
   return { from: dateOfSpanDay(s.month, fromIndex), to: dateOfSpanDay(s.month, toIndex) };
 }
 
-export function scopeFromState(from: FromState): OriginScope {
+/**
+ * The ⇄ button: the fixed place moves to the other side and the area comes with it, so
+ * "Anywhere → Lisbon" becomes "Lisbon → Anywhere" and back.
+ */
+export function swapSides(s: AppState): Partial<AppState> {
+  const cleared = { selectedId: null, hoverId: null, focusPoint: null, popover: null };
+  return s.direction === 'inbound'
+    ? { ...cleared, direction: 'outbound', origin: s.destination, toArea: s.from }
+    : { ...cleared, direction: 'inbound', destination: s.origin, from: s.toArea };
+}
+
+export function scopeFromState(from: AreaState): OriginScope {
   switch (from.type) {
     // Nothing picked yet means no limit, so opening a tab never empties the list.
     case 'region': return from.regions.length ? { type: 'region', regions: from.regions } : { type: 'anywhere' };
@@ -156,11 +177,15 @@ export function scopeFromState(from: FromState): OriginScope {
 export function initialState(): AppState {
   const months = upcomingMonths();
   const month = months[4];
+  const anywhere: AreaState = {
+    type: 'anywhere', regions: [], countries: [], city: 'Paris', cityLat: 48.857, cityLon: 2.352, radiusKm: 600,
+  };
   return {
+    direction: 'inbound',
     destination: DESTINATION_BY_IATA.LIS,
-    from: {
-      type: 'anywhere', regions: [], countries: [], city: 'Paris', cityLat: 48.857, cityLon: 2.352, radiusKm: 600,
-    },
+    from: anywhere,
+    origin: null,
+    toArea: anywhere,
     trip: 'round', dateMode: 'flex', flexKind: 'weekend', month, length: 5,
     monthTo: '', departFrom: 1, departTo: END_OF_SPAN,
     depart: `${month}-12`, returnDate: `${month}-15`,

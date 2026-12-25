@@ -1,7 +1,9 @@
 /**
- * The "From" field: fly from anywhere, from any mix of regions or countries, or from
- * airports near any city. Regions and countries cover the whole world (see
- * data/regions.ts), so the lists are searchable, grouped and multi-select.
+ * The open side of a search as an area: the "From" field of an inbound search (fly from
+ * anywhere, from any mix of regions or countries, or from airports near any city), and the
+ * "To" field of an outbound one, which picks where to go the same way. Regions and
+ * countries cover the whole world (see data/regions.ts), so the lists are searchable,
+ * grouped and multi-select.
  */
 import { useEffect, useMemo, useState } from 'react';
 import { fareSource } from '../api';
@@ -10,23 +12,39 @@ import {
   CONTINENTS, COUNTRIES, COUNTRY_BY_CODE, isRegionSelected, REGION_BY_KEY, regionsOfCountry,
   searchCountries, SUBREGIONS, SUBREGIONS_OF, summarizeNames, toggleRegion, type Country,
 } from '../data/regions';
-import type { FromState, Store } from '../state';
+import type { AreaState, Store } from '../state';
 import { Dropdown, Icon, PrimaryButton } from './ui';
 
-/** Origin airports with fares to the current destination, per country code; null before a search. */
+/** Places on the open side with fares, per country code; null before a search. */
 export type AirportCounts = Record<string, number> | null;
 
-const TABS: { key: FromState['type']; label: string; icon: string; hint: string }[] = [
-  { key: 'anywhere', label: 'Anywhere', icon: 'public', hint: 'Every airport with cached fares to your destination.' },
+/** Which field the picker fills: the origins of an inbound search, or the destinations of an outbound one. */
+export type AreaSide = 'from' | 'to';
+
+/** `hintTo` replaces `hint` in the "To" field when the wording differs. */
+const TABS: { key: AreaState['type']; label: string; icon: string; hint: string; hintTo?: string }[] = [
+  {
+    key: 'anywhere', label: 'Anywhere', icon: 'public',
+    hint: 'Every airport with cached fares to your destination.',
+    hintTo: 'Every place with cached fares from where you leave.',
+  },
   { key: 'region', label: 'Regions', icon: 'map', hint: 'Pick whole continents or parts of them.' },
   { key: 'country', label: 'Countries', icon: 'flag', hint: 'Pick one or more countries.' },
-  { key: 'near', label: 'Near a city', icon: 'my_location', hint: 'Airports within a distance of any city.' },
+  {
+    key: 'near', label: 'Near a city', icon: 'my_location',
+    hint: 'Airports within a distance of any city.', hintTo: 'Places within a distance of any city.',
+  },
 ];
 
 const formatKm = (km: number) => `${km.toLocaleString('en-GB')} km`;
 
+function hintFor(type: AreaState['type'], side: AreaSide): string {
+  const tab = TABS.find(t => t.key === type);
+  return (side === 'to' && tab?.hintTo) || tab?.hint || '';
+}
+
 /** What the closed field shows. An empty pick means no limit, so it reads "Anywhere". */
-export function describeOrigin(from: FromState): string {
+export function describeOrigin(from: AreaState): string {
   if (from.type === 'region' && from.regions.length) {
     return summarizeNames(from.regions.map(key => REGION_BY_KEY[key]?.name ?? key));
   }
@@ -40,31 +58,34 @@ export function describeOrigin(from: FromState): string {
 /** Search boxes only grab focus where there is a mouse; on phones that would pop the keyboard over the list. */
 const hasFinePointer = () => typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: fine)').matches;
 
-export function OriginField({ store, matchCount, airportCounts }: {
-  store: Store; matchCount: number | null; airportCounts: AirportCounts;
+export function OriginField({ store, matchCount, airportCounts, side = 'from' }: {
+  store: Store; matchCount: number | null; airportCounts: AirportCounts; side?: AreaSide;
 }) {
   const { state: s, set, togglePopover, closePopover } = store;
-  const f = s.from;
-  const setFrom = (patch: Partial<FromState>) => set(st => ({ from: { ...st.from, ...patch } }));
+  const field = side === 'from' ? 'from' : 'toArea';
+  const f = s[field];
+  const setFrom = (patch: Partial<AreaState>) => set(st => ({ [field]: { ...st[field], ...patch } }));
   const value = describeOrigin(f);
   const unlimited = value === 'Anywhere';
   const picking = (f.type === 'region' && !f.regions.length) || (f.type === 'country' && !f.countries.length);
+  const things = side === 'from' ? ['airport', 'airports'] : ['place', 'places'];
 
   return (
     <Dropdown
-      className="field-wrap field-from" open={s.popover === 'from'} onToggle={() => togglePopover('from')} width={420}
+      className={`field-wrap field-area field-${side}`} open={s.popover === 'area'}
+      onToggle={() => togglePopover('area')} width={420} align={side === 'from' ? 'left' : 'right'}
       triggerClassName="field"
       trigger={<>
-        <Icon name="flight_takeoff" size={22} className="muted" />
+        <Icon name={side === 'from' ? 'flight_takeoff' : 'public'} size={22} className={side === 'from' ? 'muted' : 'accent'} />
         <span className="field-text">
-          <span className="field-label">From</span>
-          <span className={`field-value ${unlimited ? 'is-placeholder' : ''}`}>{value}</span>
+          <span className="field-label">{side === 'from' ? 'From' : 'To'}</span>
+          <span className={`field-value ${unlimited && side === 'from' ? 'is-placeholder' : ''}`}>{value}</span>
         </span>
         <Icon name="expand_more" size={20} className="faint" />
       </>}
     >
       <div className="popover-body origin-body">
-        <div className="segmented origin-tabs" role="tablist" aria-label="Where to fly from">
+        <div className="segmented origin-tabs" role="tablist" aria-label={side === 'from' ? 'Where to fly from' : 'Where to go'}>
           {TABS.map(tab => (
             <button type="button" role="tab" key={tab.key} aria-selected={f.type === tab.key}
               className={f.type === tab.key ? 'is-selected' : ''} onClick={() => setFrom({ type: tab.key })}>
@@ -72,7 +93,7 @@ export function OriginField({ store, matchCount, airportCounts }: {
             </button>
           ))}
         </div>
-        <p className="popover-explainer origin-hint">{TABS.find(t => t.key === f.type)?.hint}</p>
+        <p className="popover-explainer origin-hint">{hintFor(f.type, side)}</p>
 
         {f.type === 'region' && (
           <RegionPicker selected={f.regions} counts={airportCounts} onChange={regions => setFrom({ regions })} />
@@ -84,8 +105,8 @@ export function OriginField({ store, matchCount, airportCounts }: {
 
         <div className="popover-footer">
           <span className="subtle">
-            {matchCount == null ? '' : `${matchCount} ${matchCount === 1 ? 'airport' : 'airports'} with fares`
-              + (picking ? ', from anywhere until you pick' : '')}
+            {matchCount == null ? '' : `${matchCount} ${matchCount === 1 ? things[0] : things[1]} with fares`
+              + (picking ? (side === 'from' ? ', from anywhere until you pick' : ', anywhere until you pick') : '')}
           </span>
           <PrimaryButton onClick={closePopover}>Done</PrimaryButton>
         </div>
@@ -126,7 +147,7 @@ function CheckRow({ checked, mixed, label, sub, count, nested, onToggle }: {
         {sub && <span className="subtle"> · {sub}</span>}
       </span>
       {count != null && (
-        <span className="pick-count" title={`${count} ${count === 1 ? 'airport' : 'airports'} with fares`}>
+        <span className="pick-count" title={`${count} with fares`}>
           {count || '–'}
         </span>
       )}
@@ -215,7 +236,7 @@ function CountryPicker({ selected, counts, onChange }: {
         </label>
         {counts && (
           <button type="button" className={`chip ${onlyWithFares ? 'is-active' : ''}`} aria-pressed={onlyWithFares}
-            title="Hide countries with no cached fares to this destination" onClick={() => setOnlyWithFares(v => !v)}>
+            title="Hide countries with no cached fares" onClick={() => setOnlyWithFares(v => !v)}>
             With fares ({withFares})
           </button>
         )}
@@ -235,7 +256,7 @@ function CountryPicker({ selected, counts, onChange }: {
           })}
         {!matches.length && (
           <div className="popover-note">
-            {searching ? `No countries match “${query.trim()}”.` : 'No country has cached fares to this destination.'}
+            {searching ? `No countries match “${query.trim()}”.` : 'No country has cached fares for this search.'}
           </div>
         )}
       </div>
@@ -246,7 +267,7 @@ function CountryPicker({ selected, counts, onChange }: {
 interface CityOption { name: string; country: string; lat: number; lon: number }
 const cityKey = (c: CityOption) => `${c.name}|${c.country}`.toLowerCase();
 
-function NearPicker({ from, onChange }: { from: FromState; onChange(patch: Partial<FromState>): void }) {
+function NearPicker({ from, onChange }: { from: AreaState; onChange(patch: Partial<AreaState>): void }) {
   const [query, setQuery] = useState('');
   const [found, setFound] = useState<CityOption[]>([]);
   const [searching, setSearching] = useState(false);

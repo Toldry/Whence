@@ -11,6 +11,7 @@ const server = createApp(createService(loadConfig({})), { corsOrigins: ['*'] });
 const failingProvider: FareProvider = {
   name: 'failing',
   searchInbound: async () => { throw new UpstreamError('down'); },
+  searchOutbound: async () => { throw new UpstreamError('down'); },
   searchPlaces: async () => [],
 };
 const failingServer = createApp(createService(loadConfig({}), failingProvider), { corsOrigins: ['*'] });
@@ -41,6 +42,25 @@ test('GET /api/inbound returns the contract shape from the mock provider', async
   }
   assert.ok(body.airports.LIS);
   assert.equal(body.meta.provider, 'mock');
+});
+
+test('GET /api/outbound returns every destination from one origin', async () => {
+  const response = await fetch(`${baseUrl}/api/outbound?origin=LYS&trip=round&date_mode=flex&month=2027-03&flex_kind=weekend`);
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.origin, 'LYS');
+  assert.ok(body.fares.length > 30);
+  for (const fare of body.fares) {
+    assert.equal(fare.origin, 'LYS');
+    assert.ok(body.airports[fare.destination], `airport metadata for ${fare.destination}`);
+  }
+  assert.ok(body.airports.LYS);
+  // A route costs the same whichever way it is searched.
+  const inbound = await (await fetch(`${baseUrl}/api/inbound?destination=LIS&month=2027-03&flex_kind=weekend`)).json();
+  const price = (fares: { origin: string; destination: string; price: number }[]) =>
+    fares.filter((f) => f.origin === 'LYS' && f.destination === 'LIS').map((f) => f.price).sort();
+  assert.deepEqual(price(body.fares), price(inbound.fares));
+  assert.equal((await fetch(`${baseUrl}/api/outbound?destination=LIS&month=2027-03`)).status, 400);
 });
 
 test('a repeated search is served from the cache', async () => {

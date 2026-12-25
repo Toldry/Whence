@@ -1,4 +1,6 @@
-import type { FareSource, InboundQuery, InboundResponse } from './types';
+import type {
+  FareSource, InboundQuery, InboundResponse, OutboundQuery, OutboundResponse, TripQuery,
+} from './types';
 
 function lastDayOf(month: string): string {
   const [year, monthNumber] = month.split('-').map(Number);
@@ -14,15 +16,16 @@ function nextMonth(month: string): string {
  * One single-month query per month a flexible search covers, each carrying its share
  * of the departure window. Exact-date and single-month queries pass through.
  */
-export function monthQueries(query: InboundQuery): InboundQuery[] {
-  const { monthTo, ...single } = query;
+export function monthQueries<Q extends TripQuery>(query: Q): Q[] {
+  const { monthTo, ...rest } = query;
+  const single = rest as Q;
   if (query.dateMode !== 'flex' || !monthTo || monthTo <= query.month) return [single];
-  const parts: InboundQuery[] = [];
+  const parts: Q[] = [];
   for (let month = query.month, guard = 0; month <= monthTo && guard < 12; month = nextMonth(month), guard++) {
     const first = `${month}-01`;
     const last = lastDayOf(month);
     if ((query.departFrom && query.departFrom > last) || (query.departTo && query.departTo < first)) continue;
-    const part: InboundQuery = { ...single, month };
+    const part: Q = { ...single, month };
     delete part.departFrom;
     delete part.departTo;
     if (query.departFrom && query.departFrom > first) part.departFrom = query.departFrom;
@@ -33,7 +36,7 @@ export function monthQueries(query: InboundQuery): InboundQuery[] {
 }
 
 /** Joins per-month responses: every fare, every airport, stale if any part was. */
-export function mergeResponses(responses: InboundResponse[]): InboundResponse {
+export function mergeResponses<R extends InboundResponse | OutboundResponse>(responses: R[]): R {
   const [first] = responses;
   return {
     ...first,
@@ -54,4 +57,13 @@ export async function searchAcrossMonths(
   const parts = monthQueries(query);
   if (parts.length === 1) return source.searchInbound(parts[0], signal);
   return mergeResponses(await Promise.all(parts.map(part => source.searchInbound(part, signal))));
+}
+
+/** searchAcrossMonths for an outbound search. */
+export async function searchOutboundAcrossMonths(
+  source: FareSource, query: OutboundQuery, signal?: AbortSignal,
+): Promise<OutboundResponse> {
+  const parts = monthQueries(query);
+  if (parts.length === 1) return source.searchOutbound(parts[0], signal);
+  return mergeResponses(await Promise.all(parts.map(part => source.searchOutbound(part, signal))));
 }

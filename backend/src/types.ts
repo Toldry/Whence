@@ -4,8 +4,8 @@ export type TripType = 'round' | 'oneway';
 export type DateMode = 'flex' | 'exact';
 export type FlexKind = 'weekend' | 'week' | 'custom';
 
-export interface InboundQuery {
-  destination: string;
+/** The trip shape and dates of a search, shared by both directions. */
+export interface TripQuery {
   trip: TripType;
   dateMode: DateMode;
   /** YYYY-MM, flex mode only. */
@@ -20,6 +20,16 @@ export interface InboundQuery {
   depart?: string;
   /** YYYY-MM-DD, exact round trips only. */
   return?: string;
+}
+
+/** "Every origin with a cached fare to one destination." */
+export interface InboundQuery extends TripQuery {
+  destination: string;
+}
+
+/** "Every destination with a cached fare from one origin": the reverse of InboundQuery. */
+export interface OutboundQuery extends TripQuery {
+  origin: string;
 }
 
 export interface Fare {
@@ -108,8 +118,24 @@ export interface InboundResult {
   airports: Record<string, AirportInfo>;
 }
 
+export interface OutboundResult {
+  origin: string;
+  currency: string;
+  fares: Fare[];
+  airports: Record<string, AirportInfo>;
+}
+
+/** What the service caches: either direction's result. Cache keys keep the two apart. */
+export type SearchResult = InboundResult | OutboundResult;
+
+export interface ResponseMeta { provider: string; cached: boolean; stale: boolean; generated_at: string }
+
 export interface InboundResponse extends InboundResult {
-  meta: { provider: string; cached: boolean; stale: boolean; generated_at: string };
+  meta: ResponseMeta;
+}
+
+export interface OutboundResponse extends OutboundResult {
+  meta: ResponseMeta;
 }
 
 /** The swappable data source. Implementations: mock, travelpayouts. */
@@ -120,6 +146,11 @@ export interface FareProvider {
    * query's dates. Filtering by trip shape may be left to the service.
    */
   searchInbound(query: InboundQuery, signal?: AbortSignal): Promise<InboundResult>;
+  /**
+   * Every destination with a cached fare from query.origin that fits the query's
+   * dates: the same search turned around.
+   */
+  searchOutbound(query: OutboundQuery, signal?: AbortSignal): Promise<OutboundResult>;
   searchPlaces(term: string, limit: number): Promise<Place[]>;
 }
 

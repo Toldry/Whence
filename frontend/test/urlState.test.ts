@@ -25,6 +25,32 @@ describe('url state', () => {
     expect(roundTrip(state)).toEqual(state);
   });
 
+  it('writes an outbound search as its origin and area', () => {
+    const origin = { iata: 'LYS', city: 'Lyon', country: 'France', airport: 'Saint-Exupéry', lat: 45.726, lon: 5.091 };
+    const state: AppState = {
+      ...defaults, direction: 'outbound', origin,
+      toArea: { ...defaults.toArea, type: 'country', countries: ['PT', 'ES'] },
+    };
+    const params = stateToParams(state, defaults);
+    expect(params.get('dir')).toBe('outbound');
+    expect(params.get('origin')).toBe('LYS');
+    expect(params.get('originCity')).toBe('Lyon');
+    expect(params.get('areaType')).toBe('country');
+    expect(params.get('areaCountries')).toBe('PT,ES');
+    // The inbound destination is kept but not written unless it changed.
+    expect(params.has('to')).toBe(false);
+    expect(roundTrip(state)).toEqual(state);
+    // A cleared origin is still written, so the link opens on an empty From field.
+    expect(stateToParams({ ...defaults, direction: 'outbound' }, defaults).get('origin')).toBe('');
+  });
+
+  it('ignores an unknown direction or area', () => {
+    const state = stateFromParams(new URLSearchParams('dir=sideways&areaType=moon&areaCountries=PT,XX'), defaults);
+    expect(state.direction).toBe('inbound');
+    expect(state.toArea.type).toBe('anywhere');
+    expect(state.toArea.countries).toEqual(['PT']);
+  });
+
   it('keeps a cleared destination and a searched-for one', () => {
     expect(roundTrip({ ...defaults, destination: null }).destination).toBeNull();
     const destination = { iata: 'GDL', city: 'Guadalajara', country: 'Mexico', airport: 'Miguel Hidalgo', lat: 20.52, lon: -103.31 };

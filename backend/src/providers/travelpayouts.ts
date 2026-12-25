@@ -1,5 +1,7 @@
 import { UpstreamError } from '../types.ts';
-import type { AirportInfo, Fare, FareProvider, InboundQuery, InboundResult, Place } from '../types.ts';
+import type {
+  AirportInfo, Fare, FareProvider, InboundQuery, InboundResult, OutboundQuery, OutboundResult, Place, TripQuery,
+} from '../types.ts';
 import type { ReferenceData } from './reference-data.ts';
 import { baggageOf, combineBaggage } from './baggage.ts';
 import { pairSelfTransfers, toLeg, type LegRow, type PairedTrip } from './self-transfer.ts';
@@ -28,6 +30,10 @@ import { pairSelfTransfers, toLeg, type LegRow, type PairedTrip } from './self-t
  * Nov 2026: per-origin gave a $606 one-stop and hid an $1,097 Iberia nonstop).
  * prices_for_dates is therefore also called with direct=true, in both groupings,
  * so the nonstop filter has every cached nonstop to work with.
+ *
+ * Outbound searches ("every destination from one origin") make the same calls with
+ * origin in place of destination; the upstream groups by destination instead.
+ * Self-transfers are joined for inbound one-way searches only.
  */
 export interface TravelpayoutsOptions {
   token: string;
@@ -70,6 +76,9 @@ interface LatestPricesRow {
 }
 interface ApiEnvelope<T> { success?: boolean; data?: T[]; error?: string | null; currency?: string }
 
+/** The one place a search is about, and which end of each fare it is. */
+interface Anchor { side: 'destination' | 'origin'; code: string }
+
 export class TravelpayoutsProvider implements FareProvider {
   readonly name = 'travelpayouts';
   private readonly options: Required<Omit<TravelpayoutsOptions, 'marker'>> & { marker?: string };
@@ -86,15 +95,30 @@ export class TravelpayoutsProvider implements FareProvider {
   }
 
   async searchInbound(query: InboundQuery, signal?: AbortSignal): Promise<InboundResult> {
+    const anchor: Anchor = { side: 'destination', code: query.destination };
+    const { fares, airports } = await this.search(query, anchor, signal);
+    return { destination: query.destination, currency: this.options.currency, fares, airports };
+  }
+
+  async searchOutbound(query: OutboundQuery, signal?: AbortSignal): Promise<OutboundResult> {
+    const anchor: Anchor = { side: 'origin', code: query.origin };
+    const { fares, airports } = await this.search(query, anchor, signal);
+    return { origin: query.origin, currency: this.options.currency, fares, airports };
+  }
+
+  private async search(
+    query: TripQuery, anchor: Anchor, signal?: AbortSignal,
+  ): Promise<{ fares: Fare[]; airports: Record<string, AirportInfo> }> {
     const reference = this.options.referenceData;
     await reference.ensureLoaded();
-    const markets = this.marketsFor(query.destination);
+    const markets = this.marketsFor(anchor.code);
 
-    const calls = markets.flatMap((market) => [false, true].flatMap((perOrigin) => [
+    const calls = markets.flatMap((market) => [false, true].flatMap((perFarEnd) => [
       ...[false, true].map((directOnly) =>
-        this.fetchPricesForDates(query, market, perOrigin, directOnly, signal)
+        this.fetchPricesForDates(query, anchor, market, perFarEnd, directOnly, signal)
           .then((rows) => ({ kind: 'dates' as const, rows }))),
-      this.fetchLatestPrices(query, market, perOrigin, signal).then((rows) => ({ kind: 'latest' as const, rows })),
+      this.fetchLatestPrices(query, anchor, market, perFarEnd, signal)
+        .then((rows) => ({ kind: 'latest' as const, rows })),
     ]));
     const settled = await Promise.allSettled(calls);
     const failures = settled.filter((s): s is PromiseRejectedResult => s.status === 'rejected');
@@ -111,18 +135,22 @@ export class TravelpayoutsProvider implements FareProvider {
       if (result.value.kind === 'dates') datesRows.push(...result.value.rows);
       else latestRows.push(...result.value.rows);
     }
-    const fares = this.mergeRows(query, datesRows, latestRows);
-    if (query.trip === 'oneway' && this.options.selfTransferHubs > 0) {
-      fares.push(...await this.selfTransferFares(query, markets[0]!, datesRows, fares, signal));
+    const fares = this.mergeRowsFor(query, anchor, datesRows, latestRows);
+    if (anchor.side === 'destination' && query.trip === 'oneway' && this.options.selfTransferHubs > 0) {
+      const inbound = { ...query, destination: anchor.code };
+      fares.push(...await this.selfTransferFares(inbound, markets[0]!, datesRows, fares, signal));
     }
 
     const airports: Record<string, AirportInfo> = {};
-    const codes = fares.flatMap((fare) => [fare.origin, ...(fare.self_transfer ? [fare.self_transfer.via] : [])]);
-    for (const code of new Set([query.destination, ...codes])) {
+    const codes = fares.flatMap((fare) => [
+      anchor.side === 'destination' ? fare.origin : fare.destination,
+      ...(fare.self_transfer ? [fare.self_transfer.via] : []),
+    ]);
+    for (const code of new Set([anchor.code, ...codes])) {
       const info = reference.describe(code);
       if (info) airports[code] = info;
     }
-    return { destination: query.destination, currency: this.options.currency, fares, airports };
+    return { fares, airports };
   }
 
   async searchPlaces(term: string, limit: number): Promise<Place[]> {
@@ -132,15 +160,34 @@ export class TravelpayoutsProvider implements FareProvider {
 
   /** Exposed for tests: turns raw rows from both endpoints into contract fares. */
   mergeRows(query: InboundQuery, datesRows: PricesForDatesRow[], latestRows: LatestPricesRow[]): Fare[] {
+    return this.mergeRowsFor(query, { side: 'destination', code: query.destination }, datesRows, latestRows);
+  }
+
+  /** mergeRows for an outbound search, also exposed for tests. */
+  mergeOutboundRows(query: OutboundQuery, datesRows: PricesForDatesRow[], latestRows: LatestPricesRow[]): Fare[] {
+    return this.mergeRowsFor(query, { side: 'origin', code: query.origin }, datesRows, latestRows);
+  }
+
+  /**
+   * Rows from both endpoints, merged per far end: the origin of an inbound search,
+   * the destination of an outbound one. The anchor keeps the code that was asked for.
+   */
+  private mergeRowsFor(
+    query: TripQuery, anchor: Anchor, datesRows: PricesForDatesRow[], latestRows: LatestPricesRow[],
+  ): Fare[] {
     const reference = this.options.referenceData;
+    const inbound = anchor.side === 'destination';
+    const ends = (far: string) => (inbound
+      ? { origin: far, destination: anchor.code } : { origin: anchor.code, destination: far });
     const tripKey = (cityCode: string, depart: string, ret: string | null) => `${cityCode}|${depart}|${ret ?? ''}`;
 
-    // Newest sighting per (origin city, dates), for found_at.
+    // Newest sighting per (far-end city, dates), for found_at.
     // get_latest_prices returns full timestamps (e.g. 2027-03-07T07:15:00+01:00)
     // despite the docs saying dates, so keys and fares use the date part only.
     const latestByKey = new Map<string, LatestPricesRow>();
     for (const row of latestRows) {
-      const key = tripKey(reference.cityCodeOf(row.origin), datePart(row.depart_date), returnDateOf(query, row.return_date));
+      const farCity = reference.cityCodeOf(inbound ? row.origin : row.destination);
+      const key = tripKey(farCity, datePart(row.depart_date), returnDateOf(query, row.return_date));
       const previous = latestByKey.get(key);
       if (!previous || (row.found_at ?? '') > (previous.found_at ?? '')) latestByKey.set(key, row);
     }
@@ -151,17 +198,18 @@ export class TravelpayoutsProvider implements FareProvider {
     for (const row of datesRows) {
       const departDate = datePart(row.departure_at);
       const returnDate = returnDateOf(query, row.return_at);
-      const origin = row.origin_airport || row.origin;
-      // The per-day and per-origin calls overlap; keep each fare once.
-      const fareKey = `${origin}|${departDate}|${returnDate ?? ''}|${row.price}|${row.airline ?? ''}`;
+      const far = inbound ? row.origin_airport || row.origin : row.destination_airport || row.destination;
+      const { origin, destination } = ends(far);
+      // The per-day and per-far-end calls overlap; keep each fare once.
+      const fareKey = `${far}|${departDate}|${returnDate ?? ''}|${row.price}|${row.airline ?? ''}`;
       if (seenDetailed.has(fareKey)) continue;
       seenDetailed.add(fareKey);
-      const cityCode = reference.cityCodeOf(row.origin);
+      const cityCode = reference.cityCodeOf(inbound ? row.origin : row.destination);
       citiesWithDetailedFares.add(cityCode);
       const sighting = latestByKey.get(tripKey(cityCode, departDate, returnDate));
       fares.push({
         origin,
-        destination: query.destination,
+        destination,
         price: Math.round(row.price),
         transfers: Math.max(row.transfers ?? 0, query.trip === 'round' ? row.return_transfers ?? 0 : 0),
         airlines: row.airline ? [reference.airlineName(row.airline)] : [],
@@ -171,20 +219,22 @@ export class TravelpayoutsProvider implements FareProvider {
         found_at: normalizeTimestamp(sighting?.found_at) ?? searchDateOf(row.link),
         link: this.withMarker(row.link
           ? this.options.linkBaseUrl + (row.link.startsWith('/') ? '' : '/') + row.link
-          : this.searchLink(origin, query.destination, departDate, returnDate)),
+          : this.searchLink(origin, destination, departDate, returnDate)),
         baggage: this.baggageOf(row, query.trip === 'round' ? 2 : 1),
       });
     }
 
     // Sightings from cities the detailed endpoint did not cover.
     for (const row of latestByKey.values()) {
-      const cityCode = reference.cityCodeOf(row.origin);
+      const far = inbound ? row.origin : row.destination;
+      const cityCode = reference.cityCodeOf(far);
       if (citiesWithDetailedFares.has(cityCode)) continue;
       const returnDate = returnDateOf(query, row.return_date);
       const departDate = datePart(row.depart_date);
+      const { origin, destination } = ends(far);
       fares.push({
-        origin: row.origin,
-        destination: query.destination,
+        origin,
+        destination,
         price: Math.round(row.value),
         transfers: row.number_of_changes ?? 0,
         airlines: [],
@@ -192,7 +242,7 @@ export class TravelpayoutsProvider implements FareProvider {
         return_at: returnDate,
         duration_minutes: null,
         found_at: normalizeTimestamp(row.found_at),
-        link: this.withMarker(this.searchLink(row.origin, query.destination, departDate, returnDate)),
+        link: this.withMarker(this.searchLink(origin, destination, departDate, returnDate)),
       });
     }
     return fares;
@@ -291,13 +341,14 @@ export class TravelpayoutsProvider implements FareProvider {
     });
   }
 
-  private marketsFor(destination: string): string[] {
+  /** "auto" asks the market of the anchor's country. */
+  private marketsFor(anchorCode: string): string[] {
     if (this.options.markets !== 'auto') return this.options.markets;
-    const country = this.options.referenceData.describe(destination)?.country_code;
+    const country = this.options.referenceData.describe(anchorCode)?.country_code;
     return [country ? country.toLowerCase() : 'us'];
   }
 
-  private dateParams(query: InboundQuery): { departureAt: string; returnAt: string | null } {
+  private dateParams(query: TripQuery): { departureAt: string; returnAt: string | null } {
     if (query.dateMode === 'exact') {
       return { departureAt: query.depart!, returnAt: query.trip === 'round' ? query.return! : null };
     }
@@ -307,12 +358,12 @@ export class TravelpayoutsProvider implements FareProvider {
   }
 
   private async fetchPricesForDates(
-    query: InboundQuery, market: string, perOrigin: boolean, directOnly: boolean, signal?: AbortSignal,
+    query: TripQuery, anchor: Anchor, market: string, perFarEnd: boolean, directOnly: boolean, signal?: AbortSignal,
   ) {
     const { departureAt, returnAt } = this.dateParams(query);
     const params: Record<string, string> = {
-      destination: query.destination, departure_at: departureAt,
-      one_way: String(query.trip === 'oneway'), direct: String(directOnly), unique: String(perOrigin),
+      [anchor.side]: anchor.code, departure_at: departureAt,
+      one_way: String(query.trip === 'oneway'), direct: String(directOnly), unique: String(perFarEnd),
       sorting: 'price', currency: this.options.currency.toLowerCase(), market,
       limit: String(this.options.pageSize),
     };
@@ -320,11 +371,13 @@ export class TravelpayoutsProvider implements FareProvider {
     return this.fetchPages<PricesForDatesRow>('/aviasales/v3/prices_for_dates', params, signal);
   }
 
-  private async fetchLatestPrices(query: InboundQuery, market: string, perOrigin: boolean, signal?: AbortSignal) {
+  private async fetchLatestPrices(
+    query: TripQuery, anchor: Anchor, market: string, perFarEnd: boolean, signal?: AbortSignal,
+  ) {
     const month = query.dateMode === 'exact' ? query.depart!.slice(0, 7) : query.month!;
     const params: Record<string, string> = {
-      destination: query.destination, period_type: 'month', beginning_of_period: `${month}-01`,
-      one_way: String(query.trip === 'oneway'), group_by: perOrigin ? 'directions' : 'dates', sorting: 'price',
+      [anchor.side]: anchor.code, period_type: 'month', beginning_of_period: `${month}-01`,
+      one_way: String(query.trip === 'oneway'), group_by: perFarEnd ? 'directions' : 'dates', sorting: 'price',
       currency: this.options.currency.toLowerCase(), market, trip_class: '0',
       limit: String(this.options.pageSize),
     };
@@ -379,7 +432,7 @@ function datePart(value: string): string {
   return value.slice(0, 10);
 }
 
-function returnDateOf(query: InboundQuery, value: string | null | undefined): string | null {
+function returnDateOf(query: TripQuery, value: string | null | undefined): string | null {
   return query.trip === 'round' && value ? datePart(value) : null;
 }
 

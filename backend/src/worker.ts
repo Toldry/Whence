@@ -5,7 +5,7 @@ import type { KvNamespaceLike } from './kv-cache.ts';
 import { handleRequest } from './routes.ts';
 import type { RouteOptions } from './routes.ts';
 import type { InboundService } from './service.ts';
-import type { InboundResult } from './types.ts';
+import type { SearchResult } from './types.ts';
 
 /** Bindings from wrangler.jsonc (vars, secrets and the KV namespace). */
 type WorkerEnv = EnvVars & { FARE_CACHE?: KvNamespaceLike };
@@ -21,7 +21,8 @@ function appFor(env: WorkerEnv) {
   const { FARE_CACHE: kv, ...vars } = env;
   const config = loadConfig(vars);
   const cache = kv
-    ? new KvCache<InboundResult>({
+    // Outbound keys start with "out|" (see outboundCacheKey), so both directions share the prefix.
+    ? new KvCache<SearchResult>({
       kv, prefix: 'inbound:v3:',
       ttlMs: config.cache.ttlMinutes * 60_000,
       staleMs: config.cache.staleHours * 3_600_000,

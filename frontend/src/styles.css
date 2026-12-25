@@ -272,14 +272,27 @@ a.primary-button:hover { color: #fff; filter: brightness(.95); }
 .search-toggles { display: flex; gap: 2px; margin-bottom: 8px; flex-wrap: wrap; }
 .search-fields { display: flex; flex-wrap: wrap; gap: 10px; }
 .field-wrap { position: relative; min-width: 0; }
-.field-to { flex: 1.15 1 250px; }
-.field-from { flex: 1 1 230px; }
+/* From and To, with the ⇄ button riding on the seam between them. */
+.field-pair { display: flex; flex: 2.15 1 500px; gap: 6px; position: relative; min-width: 0; }
+.field-pair > .field-wrap { flex: 1 1 0; }
+.field-pair > .field-to { flex-grow: 1.15; }
 .field-dates { flex: 1 1 250px; }
+.swap-button {
+  flex: none; align-self: center; z-index: 2; width: 38px; height: 38px; margin: 0 -13px;
+  display: flex; align-items: center; justify-content: center; padding: 0;
+  border: 1px solid var(--field-line); border-radius: 50%; background: #fff; color: var(--accent-strong);
+  box-shadow: 0 1px 3px rgba(30, 32, 48, .12);
+}
+.swap-button:hover { border-color: var(--accent); background: var(--accent-soft); }
+.swap-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.swap-button .icon { transition: transform .3s ease; }
+.swap-button.is-swapped .icon { transform: rotate(180deg); }
 .field {
   display: flex; align-items: center; gap: 12px; width: 100%; height: 58px;
   padding: 0 12px 0 14px; border: 1px solid var(--field-line); border-radius: 12px; background: #fff; text-align: left;
 }
-.field-to .field { border-width: 1.5px; padding-right: 10px; cursor: text; }
+.field-place .field { border-width: 1.5px; padding-right: 10px; cursor: text; }
+.field-area .field { cursor: pointer; }
 .field:hover { border-color: #a9adb7; }
 .field.is-focused { border-color: var(--accent); }
 .field.is-error { border-color: var(--danger); }
@@ -463,16 +476,23 @@ a.primary-button:hover { color: #fff; filter: brightness(.95); }
   .app-header { padding: 0 16px; height: 54px; }
   .search-area { padding: 10px 16px 0; }
   .search-card { padding: 6px 10px 10px; }
-  .field-to, .field-from, .field-dates { flex-basis: 100%; }
+  .field-pair, .field-dates { flex-basis: 100%; }
+  .field-pair { flex-direction: column; gap: 8px; }
+  /* Stacked fields: the button sits on the seam at the right, clear of the field's own buttons. */
+  .swap-button { position: absolute; top: 50%; right: 52px; margin: -19px 0 0; }
+  .swap-button .icon { transform: rotate(90deg); }
+  .swap-button.is-swapped .icon { transform: rotate(270deg); }
   .field { height: 52px; }
   .filters { padding: 10px 16px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   .filters .popover { position: fixed; top: auto; left: 16px; right: 16px; bottom: 16px; width: auto !important; }
   .filters .info-popover { max-height: 70vh; }
   .popover-right .popover, .field-wrap .popover { max-width: calc(100vw - 32px); }
   .field-dates .popover { width: auto !important; left: 0; right: 0; }
-  .field-from .popover { width: auto !important; left: 0; right: 0; }
+  .field-area .popover { width: auto !important; left: 0; right: 0; }
   /* Long lists need the height: the picker becomes a sheet over the page. */
-  .field-from .popover { position: fixed; top: 12px; bottom: 12px; left: 12px; right: 12px; min-width: 0; max-width: none; display: flex; }
+  .field-area .popover {
+    position: fixed; top: 12px; bottom: 12px; left: 12px; right: 12px; min-width: 0; max-width: none; display: flex;
+  }
   .origin-body { flex: 1; min-height: 0; }
   .origin-body .pick-list { flex: 1; max-height: none; }
   .origin-body .near-controls { flex: 1; min-height: 0; justify-content: flex-start; }

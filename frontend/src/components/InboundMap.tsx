@@ -1,6 +1,7 @@
 /**
- * Leaflet map of origin airports. The basemap is a bundled vector layer of country shapes
- * (Natural Earth via world-atlas), so no third-party tile server is involved.
+ * Leaflet map of the open side of a search: origin airports flying to one destination, or
+ * destinations reachable from one origin. The basemap is a bundled vector layer of
+ * country shapes (Natural Earth via world-atlas), so no third-party tile server is involved.
  */
 import { useEffect, useRef } from 'react';
 import L from 'leaflet';
@@ -9,6 +10,8 @@ import { feature } from 'topojson-client';
 import type { Topology, GeometryCollection } from 'topojson-specification';
 import countriesTopology from 'world-atlas/countries-110m.json';
 
+export interface LatLonPoint { lat: number; lon: number }
+
 export interface MapItem {
   id: string;
   lat: number;
@@ -16,6 +19,18 @@ export interface MapItem {
   label: string;
   tier: number;
   value: number;
+  /** The route's other end: the destination of an inbound search, the departure airport of an outbound one. */
+  arcEnd: LatLonPoint;
+  /** Where the trip to the airport ends: the airport the flight leaves from. */
+  groundEnd: LatLonPoint;
+}
+
+/** The fixed end of the search, drawn as a dark pill. */
+export interface MapAnchor extends LatLonPoint {
+  /** Changes when the anchor moves to another place, which flies the map there. */
+  key: string;
+  label: string;
+  icon: 'flight_land' | 'flight_takeoff';
 }
 export interface Tier { bg: string; fg: string; bd: string }
 export interface FocusPoint { id: string; x: number; y: number; w: number; h: number }
@@ -25,8 +40,11 @@ export interface FitRequest { key: number; id: string }
 export interface InboundMapProps {
   items: MapItem[];
   tiers: Tier[];
-  destination: { iata: string; city: string; lat: number; lon: number } | null;
+  anchor: MapAnchor | null;
+  /** The home marker, when it is not already the anchor. */
   home: { name: string; lat: number; lon: number } | null;
+  /** Start of the dashed "getting to the airport" line, or null when that estimate is off. */
+  groundFrom: LatLonPoint | null;
   loading: boolean;
   skeleton: { lat: number; lon: number }[];
   hoverId: string | null;
@@ -101,12 +119,14 @@ class MapController {
   private map: L.Map;
   private markers = new Map<string, MarkerRecord>();
   private skeletonMarkers: L.Marker[] = [];
-  private destinationMarker: L.Marker | null = null;
+  private anchorMarker: L.Marker | null = null;
   private homeMarker: L.Marker | null = null;
   private selectedArc: L.Polyline | null = null;
   private hoverArc: L.Polyline | null = null;
   private groundLine: L.Polyline | null = null;
-  private keys = { items: '', dest: '', home: '', sel: '', hov: '', gnd: '', fit: -1, skel: false, report: '' };
+  private keys = {
+    items: '', dest: '', home: '', sel: '', hov: '', gnd: '', fit: -1, skel: false, report: '',
+  };
   private zooming = false;
   private frame = 0;
   private viewSet = false;
@@ -150,7 +170,7 @@ class MapController {
   update() {
     const p = this.props.current;
     const homeKeyBefore = this.keys.home;
-    this.syncDestination();
+    this.syncAnchor();
     this.syncHome();
     this.syncSkeleton();
     if (homeKeyBefore !== this.keys.home) this.keys.items = '';
@@ -201,7 +221,7 @@ class MapController {
       const pt = this.map.latLngToContainerPoint(marker.getLatLng());
       placed.push([pt.x - halfW, pt.y - halfH, pt.x + halfW, pt.y + halfH]);
     };
-    reserve(this.destinationMarker, 50, 16);
+    reserve(this.anchorMarker, (p.anchor?.label.length ?? 6) * 4 + 22, 16);
     reserve(this.homeMarker, 16, 16);
     const records = [...this.markers.values()].sort((a, b) =>
       (a.item.id === p.selectedId ? -1e9 : a.item.value) - (b.item.id === p.selectedId ? -1e9 : b.item.value));
@@ -239,7 +259,7 @@ class MapController {
 
   private syncItems(): boolean {
     const items = this.props.current.items;
-    const key = items.map(i => `${i.id}:${i.label}:${i.tier}:${i.value}`).join('|');
+    const key = items.map(i => `${i.id}:${i.label}:${i.tier}:${i.value}:${i.arcEnd.lat},${i.arcEnd.lon}`).join('|');
     if (key === this.keys.items) return false;
     this.keys.items = key;
     const seen = new Set<string>();
@@ -288,14 +308,15 @@ class MapController {
     });
   }
 
-  private syncDestination() {
+  private syncAnchor() {
     const p = this.props.current;
-    const d = p.destination;
-    const key = d ? d.iata + p.accent : '';
-    if (key === this.keys.dest) return;
-    const moved = !d || !this.keys.dest || this.keys.dest.slice(0, 3) !== d.iata;
+    const d = p.anchor;
+    const key = d ? [d.key, d.label, d.icon, p.accent].join('|') : '';
+    // With no anchor at the start the key is unchanged, but the map still needs a view.
+    if (key === this.keys.dest && this.viewSet) return;
+    const moved = !d || !this.keys.dest || this.keys.dest.split('|')[0] !== d.key;
     this.keys.dest = key;
-    if (this.destinationMarker) { this.map.removeLayer(this.destinationMarker); this.destinationMarker = null; }
+    if (this.anchorMarker) { this.map.removeLayer(this.anchorMarker); this.anchorMarker = null; }
     if (!d) {
       if (!this.viewSet) { this.map.setView([47, 2], 4); this.viewSet = true; }
       return;
@@ -304,8 +325,8 @@ class MapController {
       + 'gap:5px;padding:5px 11px 5px 8px;border-radius:999px;background:#1d1e23;color:#fff;'
       + 'font:700 13px/16px Figtree,system-ui,sans-serif;white-space:nowrap;'
       + `box-shadow:0 0 0 5px color-mix(in srgb,${p.accent} 30%,transparent),0 4px 12px rgba(0,0,0,.25)">`
-      + `<span style="${ICON_FONT}font-size:17px">flight_land</span>${escapeHtml(d.city)}</div>`;
-    this.destinationMarker = L.marker([d.lat, d.lon], {
+      + `<span style="${ICON_FONT}font-size:17px">${d.icon}</span>${escapeHtml(d.label)}</div>`;
+    this.anchorMarker = L.marker([d.lat, d.lon], {
       interactive: false, keyboard: false, zIndexOffset: 4000,
       icon: L.divIcon({ className: 'ib-marker', iconSize: [0, 0], iconAnchor: [0, 0], html }),
     }).addTo(this.map);
@@ -336,39 +357,45 @@ class MapController {
 
   private syncArcs() {
     const p = this.props.current;
-    const dest: [number, number] | null = p.destination ? [p.destination.lat, p.destination.lon] : null;
-    const selectedId = dest && p.selectedId && this.markers.has(p.selectedId) ? p.selectedId : '';
-    const hoverId = dest && p.hoverId && p.hoverId !== selectedId && this.markers.has(p.hoverId) ? p.hoverId : '';
+    const selectedId = p.selectedId && this.markers.has(p.selectedId) ? p.selectedId : '';
+    const hoverId = p.hoverId && p.hoverId !== selectedId && this.markers.has(p.hoverId) ? p.hoverId : '';
     const arcOptions = (weight: number, opacity: number): L.PolylineOptions =>
       ({ pane: 'arcs', color: p.accent, weight, opacity, interactive: false, lineCap: 'round' });
+    const arcKey = (id: string) => {
+      if (!id) return '';
+      const { item } = this.markers.get(id)!;
+      return [id, p.accent, item.arcEnd.lat, item.arcEnd.lon].join('|');
+    };
+    const arcFor = (id: string, weight: number, opacity: number) => {
+      const r = this.markers.get(id)!;
+      const end: [number, number] = [r.item.arcEnd.lat, r.item.arcEnd.lon];
+      return L.polyline(arcPoints([r.latLng.lat, r.latLng.lng], end), arcOptions(weight, opacity)).addTo(this.map);
+    };
 
-    const selKey = selectedId && selectedId + p.accent + p.destination!.iata;
+    const selKey = arcKey(selectedId);
     if (selKey !== this.keys.sel) {
       this.keys.sel = selKey;
       if (this.selectedArc) { this.map.removeLayer(this.selectedArc); this.selectedArc = null; }
       if (selectedId) {
-        const r = this.markers.get(selectedId)!;
-        this.selectedArc = L.polyline(arcPoints([r.latLng.lat, r.latLng.lng], dest!), arcOptions(2.5, 0.95)).addTo(this.map);
+        this.selectedArc = arcFor(selectedId, 2.5, 0.95);
         animateStroke(this.selectedArc);
       }
     }
-    const hovKey = hoverId && hoverId + p.accent + p.destination!.iata;
+    const hovKey = arcKey(hoverId);
     if (hovKey !== this.keys.hov) {
       this.keys.hov = hovKey;
       if (this.hoverArc) { this.map.removeLayer(this.hoverArc); this.hoverArc = null; }
-      if (hoverId) {
-        const r = this.markers.get(hoverId)!;
-        this.hoverArc = L.polyline(arcPoints([r.latLng.lat, r.latLng.lng], dest!), arcOptions(2, 0.45)).addTo(this.map);
-      }
+      if (hoverId) this.hoverArc = arcFor(hoverId, 2, 0.45);
     }
-    const groundId = p.home && (hoverId || selectedId);
-    const groundKey = groundId ? `${groundId}|${p.home!.lat}|${p.home!.lon}` : '';
+    const from = p.groundFrom;
+    const groundId = from && (hoverId || selectedId);
+    const groundEnd = groundId ? this.markers.get(groundId)!.item.groundEnd : null;
+    const groundKey = groundEnd && from ? [from.lat, from.lon, groundEnd.lat, groundEnd.lon].join('|') : '';
     if (groundKey !== this.keys.gnd) {
       this.keys.gnd = groundKey;
       if (this.groundLine) { this.map.removeLayer(this.groundLine); this.groundLine = null; }
-      if (groundId) {
-        const r = this.markers.get(groundId)!;
-        this.groundLine = L.polyline([[p.home!.lat, p.home!.lon], [r.latLng.lat, r.latLng.lng]], {
+      if (groundEnd && from) {
+        this.groundLine = L.polyline([[from.lat, from.lon], [groundEnd.lat, groundEnd.lon]], {
           pane: 'arcs', color: '#33353d', weight: 2, opacity: 0.75, dashArray: '2 6', interactive: false, lineCap: 'round',
         }).addTo(this.map);
       }
@@ -378,7 +405,7 @@ class MapController {
   private fitAll() {
     const p = this.props.current;
     const points = [...this.markers.values()].map(r => r.latLng);
-    if (p.destination) points.push(L.latLng(p.destination.lat, p.destination.lon));
+    if (p.anchor) points.push(L.latLng(p.anchor.lat, p.anchor.lon));
     if (points.length) this.map.flyToBounds(L.latLngBounds(points), { padding: [50, 50], duration: 0.8 });
   }
 
@@ -388,14 +415,13 @@ class MapController {
     if (!request || request.key === this.keys.fit) return;
     this.keys.fit = request.key;
     const r = this.markers.get(request.id);
-    if (!r || !p.destination) return;
-    const bounds = L.latLngBounds([r.latLng, L.latLng(p.destination.lat, p.destination.lon)]);
+    if (!r) return;
+    const bounds = L.latLngBounds([r.latLng, L.latLng(r.item.arcEnd.lat, r.item.arcEnd.lon)]);
     if (!this.map.getBounds().pad(-0.14).contains(bounds)) {
       this.map.flyToBounds(bounds, { padding: [110, 110], maxZoom: 6, duration: 0.8 });
     }
   }
 }
-
 export function InboundMap(props: InboundMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const propsRef = useRef(props);

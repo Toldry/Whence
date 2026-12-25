@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { usingMockData, type InboundQuery, type InboundResponse } from './api';
+import { usingMockData, type TripQuery } from './api';
 import { countryCodeOf } from './data/regions';
-import { DESTINATION_BY_IATA } from './data/places';
+import { distanceKm } from './data/geo';
+import { DESTINATION_BY_IATA, MOCK_AIRPORTS, type Destination, type HomeCity } from './data/places';
 import { CURRENCY_NAMES, CURRENCY_RATES, currencySymbol, formatAge, formatMoney, formatMonth } from './lib/format';
+import type { SearchAnchor } from './lib/anchor';
 import {
   assignTiers, computeRows, fareOptions, SORTERS, tierForBin,
-  STALE_LIST_HOURS, type ResultContext, type ResultFilters,
+  STALE_LIST_HOURS, type Direction, type FareSet, type ResultContext, type ResultFilters,
 } from './lib/results';
-import { useInboundSearch } from './lib/useInboundSearch';
+import { useFareSearch, type FareSearch } from './lib/useFareSearch';
 import { departWindow, END_OF_SPAN, initialState, searchMonths, scopeFromState, upcomingMonths, type AppState, type PopoverKey, type StatePatch, type Store } from './state';
 import { TIERS } from './theme';
 import { FilterBar, type FilterRanges } from './components/FilterBar';
@@ -62,35 +64,49 @@ export function App() {
     return () => document.removeEventListener('keydown', onKey);
   }, [set]);
 
+  const outbound = s.direction === 'outbound';
   const departDays = departWindow(s);
-  const query: InboundQuery | null = s.destination ? {
-    destination: s.destination.iata, trip: s.trip, dateMode: s.dateMode, month: s.month,
+  const trip: TripQuery = {
+    trip: s.trip, dateMode: s.dateMode, month: s.month,
     ...(s.monthTo > s.month ? { monthTo: s.monthTo } : {}),
     // Trip length means nothing one way, so ask for every departure day in the month.
     flexKind: s.trip === 'oneway' ? 'week' : s.flexKind, length: s.length, depart: s.depart, returnDate: s.returnDate,
     ...(departDays ? { departFrom: departDays.from, departTo: departDays.to } : {}),
-  } : null;
-  const search = useInboundSearch(query);
+  };
+
+  // The fixed end: the destination, or after a swap the origin.
+  const fixed = outbound ? s.origin : s.destination;
+  const fareSearch: FareSearch | null = !fixed ? null : outbound
+    ? { direction: 'outbound', query: { ...trip, origin: fixed.iata } }
+    : { direction: 'inbound', query: { ...trip, destination: fixed.iata } };
+  const search = useFareSearch(fareSearch);
+  const loading = search.loading;
+  const anchor: SearchAnchor | null = fixed
+    ? { direction: s.direction, name: fixed.city, iata: fixed.iata, lat: fixed.lat, lon: fixed.lon }
+    : null;
 
   // A new search clears the selection.
   useEffect(() => {
-    if (search.loading) set({ selectedId: null, hoverId: null, focusPoint: null });
-  }, [search.loading, set]);
+    if (loading) set({ selectedId: null, hoverId: null, focusPoint: null });
+  }, [loading, set]);
 
+  // Without a search (the fixed side cleared) an old answer must not linger.
+  const response = loading || !fareSearch ? null : search.response;
   const context: ResultContext = useMemo(() => ({
-    response: search.loading ? null : search.response,
-    destination: s.destination,
+    direction: s.direction,
+    response,
+    destination: outbound ? null : s.destination,
     trip: s.trip,
     cabin: s.cabin,
     travellers: { adults: s.adults, children: s.children, infants: s.infants },
     home: s.includeGround ? s.home : null,
     bags: { cabin: s.bagCabin, checked: s.bagChecked },
     now,
-  }), [search.loading, search.response, s.destination, s.trip, s.cabin, s.adults, s.children, s.infants,
+  }), [s.direction, response, s.destination, s.trip, s.cabin, s.adults, s.children, s.infants,
     s.includeGround, s.home, s.bagCabin, s.bagChecked, now]);
 
   const filters: ResultFilters = {
-    scope: scopeFromState(s.from), stops: s.stops, maxPrice: s.maxPrice,
+    scope: scopeFromState(outbound ? s.toArea : s.from), stops: s.stops, maxPrice: s.maxPrice,
     airlines: s.airlines, maxDurationHours: s.maxDurationHours,
     // The back end narrows by these days too; filtering here keeps an older back end honest.
     departWindow: departDays,
@@ -100,11 +116,11 @@ export function App() {
   const binStarts = assignTiers(rows);
   const totalFares = context.response?.fares.length ?? 0;
 
-  const status: ListStatus = !s.destination ? { kind: 'no-destination' }
-    : search.loading ? { kind: 'loading' }
+  const status: ListStatus = !anchor ? { kind: outbound ? 'no-origin' : 'no-destination' }
+    : loading ? { kind: 'loading' }
       : search.error ? { kind: 'error' }
         : rows.length ? { kind: 'rows' }
-          : emptyStatus(s, set, totalFares === 0, context, filters);
+          : emptyStatus(s, set, totalFares === 0, context, filters, anchor);
 
   const money = (v: number) => formatMoney(v, s.currency);
   const pax = s.adults + s.children + s.infants;
@@ -112,7 +128,7 @@ export function App() {
     + (s.bagCabin || s.bagChecked ? ' · incl. bags' : '');
 
   const knownAges = rows.map(r => r.ageHours).filter((h): h is number => h !== null).sort((a, b) => a - b);
-  const ageNote = status.kind === 'loading' ? 'Searching cached fares…'
+  const ageNote = loading ? 'Searching cached fares…'
     : knownAges.length ? `Cached prices, found ${formatAge(knownAges[0])} to ${formatAge(knownAges[knownAges.length - 1])}`
       : 'Cached prices, typically 2–7 days old';
   const ageNoteWithSource = context.response?.meta?.stale
@@ -123,11 +139,16 @@ export function App() {
   const legend = binStarts.map((v, i) => ({
     color: TIERS[tierForBin(i, binStarts.length)].bd, label: money(v) + (i ? '+' : ''),
   }));
-  const airportCounts = useMemo(() => countAirportsByCountry(context.response, s.destination?.iata), [context.response, s.destination?.iata]);
-  const scopeMatchCount = status.kind === 'loading' || !s.destination ? null : rows.length;
-  const destinationPicks = ['LIS', 'OPO', 'BCN', 'FCO', 'KEF'].map(iata => DESTINATION_BY_IATA[iata]).map(d => ({
-    label: `${d.city} (${d.iata})`, pick: () => set({ destination: d }),
-  }));
+  const airportCounts = useMemo(
+    () => countPlacesByCountry(context.response, s.direction, fixed?.iata),
+    [context.response, s.direction, fixed?.iata],
+  );
+  const scopeMatchCount = status.kind === 'rows' || status.kind === 'empty' ? rows.length : null;
+  const placePicks = outbound
+    ? airportsNear(s.home).map(d => ({ label: `${d.city} (${d.iata})`, pick: () => set({ origin: d }) }))
+    : ['LIS', 'OPO', 'BCN', 'FCO', 'KEF'].map(iata => DESTINATION_BY_IATA[iata]).map(d => ({
+      label: `${d.city} (${d.iata})`, pick: () => set({ destination: d }),
+    }));
 
   return (
     <div className={`app view-${s.mobileView}`}>
@@ -160,11 +181,11 @@ export function App() {
 
       <main className="workspace">
         <ResultsList
-          store={store} rows={rows} status={status} sortKey={sortKey} ageNote={ageNoteWithSource}
+          store={store} anchor={anchor} rows={rows} status={status} sortKey={sortKey} ageNote={ageNoteWithSource}
           showStaleBanner={status.kind === 'rows' && medianAge >= STALE_LIST_HOURS}
-          onRetry={search.retry} destinationPicks={destinationPicks} priceCaption={priceCaption}
+          onRetry={search.retry} placePicks={placePicks} priceCaption={priceCaption}
         />
-        <MapPanel store={store} rows={rows} status={status} legend={legend} priceCaption={priceCaption} />
+        <MapPanel store={store} anchor={anchor} rows={rows} status={status} legend={legend} priceCaption={priceCaption} />
       </main>
 
       <div className="view-toggle" role="tablist" aria-label="View">
@@ -176,18 +197,32 @@ export function App() {
         </button>
       </div>
 
-      {s.popover && s.popover !== 'to' && <div className="popover-scrim" onClick={store.closePopover} />}
+      {s.popover && s.popover !== 'place' && <div className="popover-scrim" onClick={store.closePopover} />}
     </div>
   );
 }
 
-/** Origin airports with at least one fare, per country code; null until a search has answered. */
-function countAirportsByCountry(response: InboundResponse | null, destination?: string): AirportCounts {
+/** Airports to suggest flying from: the ones closest to home, one per city. */
+function airportsNear(home: HomeCity, count = 5): Destination[] {
+  const seen = new Set<string>();
+  return [...MOCK_AIRPORTS]
+    .sort((a, b) => distanceKm(home, a) - distanceKm(home, b))
+    .filter(a => !seen.has(a.city) && seen.add(a.city))
+    .slice(0, count)
+    .map(({ iata, city, country, name, lat, lon }) => ({ iata, city, country, airport: name, lat, lon }));
+}
+
+/**
+ * Places on the open side with at least one fare, per country code: origins of an inbound
+ * search, destinations of an outbound one. Null until a search has answered.
+ */
+function countPlacesByCountry(response: FareSet | null, direction: Direction, fixed?: string): AirportCounts {
   if (!response) return null;
-  const withFares = new Set(response.fares.map(fare => fare.origin));
+  const outbound = direction === 'outbound';
+  const withFares = new Set(response.fares.map(fare => (outbound ? fare.destination : fare.origin)));
   const counts: Record<string, number> = {};
   for (const airport of Object.values(response.airports)) {
-    if (airport.iata === destination || !withFares.has(airport.iata)) continue;
+    if (!withFares.has(airport.iata) || airport.iata === fixed) continue;
     const code = countryCodeOf(airport);
     if (code) counts[code] = (counts[code] ?? 0) + 1;
   }
@@ -213,8 +248,11 @@ function filterRanges(ctx: ResultContext, filters: ResultFilters): FilterRanges 
 
 function emptyStatus(
   s: AppState, set: Store['set'], noFaresAtAll: boolean, ctx: ResultContext, filters: ResultFilters,
+  anchor: SearchAnchor,
 ): ListStatus {
-  const city = s.destination!.city;
+  const outbound = anchor.direction === 'outbound';
+  const city = anchor.name;
+  const places = outbound ? 'places' : 'airports';
   if (!noFaresAtAll) {
     const countWith = (patch: Partial<ResultFilters>) => computeRows(ctx, { ...filters, ...patch }).length;
     const candidates: [string, Partial<ResultFilters>, Partial<AppState>][] = [];
@@ -222,16 +260,19 @@ function emptyStatus(
     if (s.maxPrice != null) candidates.push(['Remove the price limit', { maxPrice: null }, { maxPrice: null }]);
     if (s.airlines.length) candidates.push(['Show all airlines', { airlines: [] }, { airlines: [] }]);
     if (s.maxDurationHours != null) candidates.push(['Any flight duration', { maxDurationHours: null }, { maxDurationHours: null }]);
-    if (s.from.type !== 'anywhere') {
+    if (!outbound && s.from.type !== 'anywhere') {
       candidates.push(['Fly from anywhere', { scope: { type: 'anywhere' } }, { from: { ...s.from, type: 'anywhere' } }]);
+    }
+    if (outbound && s.toArea.type !== 'anywhere') {
+      candidates.push(['Go anywhere', { scope: { type: 'anywhere' } }, { toArea: { ...s.toArea, type: 'anywhere' } }]);
     }
     const suggestions: EmptySuggestion[] = candidates
       .map(([label, filterPatch, statePatch]) => ({ label, count: countWith(filterPatch), statePatch }))
       .filter(c => c.count > 0)
-      .map(c => ({ label: c.label, note: `${c.count} airports`, pick: () => set(c.statePatch) }));
+      .map(c => ({ label: c.label, note: `${c.count} ${places}`, pick: () => set(c.statePatch) }));
     return {
       kind: 'empty', title: 'No flights match these filters', suggestions,
-      body: `There are cached fares to ${city}, just not for this combination. Loosen one of these:`,
+      body: `There are cached fares ${outbound ? 'from' : 'to'} ${city}, just not for this combination. Loosen one of these:`,
     };
   }
   const months = upcomingMonths();
@@ -251,6 +292,7 @@ function emptyStatus(
   }
   return {
     kind: 'empty', title: 'No flights found', suggestions,
-    body: `Nobody has searched these dates to ${city} recently, so there are no cached prices yet. Widen the search:`,
+    body: `Nobody has searched these dates ${outbound ? 'from' : 'to'} ${city} recently, so there are no cached prices yet. `
+      + 'Widen the search:',
   };
 }

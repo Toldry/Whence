@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fitsTripShape, parseInboundQuery, queryCacheKey } from '../src/query.ts';
+import { fitsTripShape, outboundCacheKey, parseInboundQuery, parseOutboundQuery, queryCacheKey } from '../src/query.ts';
 import type { InboundQuery } from '../src/types.ts';
 
 const parse = (qs: string) => parseInboundQuery(new URLSearchParams(qs));
@@ -87,4 +87,15 @@ test('the departure window narrows flexible fares and the cache key', () => {
   assert.ok(!fitsTripShape(narrowed, '2027-03-05', '2027-03-07', today));
   assert.ok(!fitsTripShape(narrowed, '2027-03-26', '2027-03-28', today));
   assert.notEqual(queryCacheKey(weekend), queryCacheKey(narrowed));
+});
+
+test('outbound queries take an origin and never share a cache key with inbound ones', () => {
+  const parsed = parseOutboundQuery(new URLSearchParams('origin=lys&month=2027-03'));
+  assert.ok(parsed.ok);
+  if (!parsed.ok) return;
+  assert.equal(parsed.query.origin, 'LYS');
+  assert.equal(parsed.query.flexKind, 'weekend');
+  assert.equal(parseOutboundQuery(new URLSearchParams('destination=LIS&month=2027-03')).ok, false);
+  const inbound: InboundQuery = { destination: 'LYS', trip: 'round', dateMode: 'flex', month: '2027-03', flexKind: 'weekend' };
+  assert.notEqual(outboundCacheKey(parsed.query), queryCacheKey(inbound));
 });

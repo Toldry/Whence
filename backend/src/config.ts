@@ -6,7 +6,7 @@ import type { SlimReference } from './providers/reference-data.ts';
 import { TravelpayoutsProvider } from './providers/travelpayouts.ts';
 import { InboundService } from './service.ts';
 import type { FareCache } from './cache.ts';
-import type { FareProvider, InboundResult, Place } from './types.ts';
+import type { FareProvider, Place, SearchResult } from './types.ts';
 
 /** Environment variables as plain strings (process.env in Node, the Worker's env). */
 export type EnvVars = Record<string, string | undefined>;
@@ -70,7 +70,7 @@ export function createProvider(config: AppConfig): FareProvider {
 export function createService(
   config: AppConfig,
   provider = createProvider(config),
-  cache: FareCache<InboundResult> = new TtlCache<InboundResult>({
+  cache: FareCache<SearchResult> = new TtlCache<SearchResult>({
     maxEntries: config.cache.maxEntries,
     ttlMs: config.cache.ttlMinutes * 60_000,
     staleMs: config.cache.staleHours * 3_600_000,

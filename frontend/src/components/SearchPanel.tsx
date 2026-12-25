@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { fareSource, type PlaceSuggestion } from '../api';
 import type { Destination } from '../data/places';
 import { addDays, formatDay, formatMonth } from '../lib/format';
-import type { Store } from '../state';
+import { swapSides, type Store } from '../state';
 import { OriginField, type AirportCounts } from './OriginPicker';
 import { dateOfSpanDay, daysInMonth, departWindow, END_OF_SPAN, searchMonths, spanBounds, upcomingMonths } from '../state';
 import { DualRange, Dropdown, Icon, OptionList, PrimaryButton, sliderPosition } from './ui';
@@ -11,12 +11,13 @@ const CABINS = ['Economy', 'Premium economy', 'Business', 'First'] as const;
 
 export function SearchPanel({ store, airportCounts, matchCount }: {
   store: Store;
-  /** Origin airports with fares per country, for the counts in the "From" picker. */
+  /** Places on the open side with fares per country, for the counts in the area picker. */
   airportCounts: AirportCounts;
   matchCount: number | null;
 }) {
   const { state: s, set, togglePopover, closePopover } = store;
   const pax = s.adults + s.children + s.infants;
+  const outbound = s.direction === 'outbound';
 
   return (
     <section className="search-card" aria-label="Search">
@@ -80,16 +81,42 @@ export function SearchPanel({ store, airportCounts, matchCount }: {
       </div>
 
       <div className="search-fields">
-        <OriginField store={store} airportCounts={airportCounts} matchCount={matchCount} />
-        <DestinationField store={store} />
+        <div className="field-pair">
+          {outbound
+            ? <PlaceField store={store} side="from" />
+            : <OriginField store={store} airportCounts={airportCounts} matchCount={matchCount} side="from" />}
+          <button type="button" className={`swap-button ${outbound ? 'is-swapped' : ''}`}
+            title="Swap From and To" aria-label="Swap From and To"
+            onClick={() => set(swapSides)}>
+            <Icon name="swap_horiz" size={20} />
+          </button>
+          {outbound
+            ? <OriginField store={store} airportCounts={airportCounts} matchCount={matchCount} side="to" />
+            : <PlaceField store={store} side="to" />}
+        </div>
         <DatesField store={store} />
       </div>
     </section>
   );
 }
 
-function DestinationField({ store }: { store: Store }) {
+/** How the fixed side reads on each end of the trip. */
+const PLACE_SIDE = {
+  to: {
+    key: 'destination', label: 'To', missing: 'To · choose a destination', icon: 'flight_land',
+    clear: 'Clear destination',
+  },
+  from: {
+    key: 'origin', label: 'From', missing: 'From · choose where you leave', icon: 'flight_takeoff',
+    clear: 'Clear origin',
+  },
+} as const;
+
+/** The search box for the fixed side: one airport or city, the destination or (after a swap) the origin. */
+function PlaceField({ store, side }: { store: Store; side: 'from' | 'to' }) {
   const { state: s, set } = store;
+  const copy = PLACE_SIDE[side];
+  const place = s[copy.key];
   const [focused, setFocused] = useState(false);
   const [text, setText] = useState('');
   const [highlight, setHighlight] = useState(0);
@@ -99,7 +126,7 @@ function DestinationField({ store }: { store: Store }) {
   const [answeredText, setAnsweredText] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [retryCount, setRetryCount] = useState(0);
-  const open = focused && s.popover === 'to';
+  const open = focused && s.popover === 'place';
   const searching = open && answeredText !== text;
 
   useEffect(() => {
@@ -120,29 +147,29 @@ function DestinationField({ store }: { store: Store }) {
     const destination: Destination = {
       iata: place.iata, city: place.city, country: place.country, airport: place.name, lat: place.lat, lon: place.lon,
     };
-    set({ destination, popover: null, selectedId: null, hoverId: null });
+    set({ [copy.key]: destination, popover: null, selectedId: null, hoverId: null });
     setFocused(false);
     (document.activeElement as HTMLElement | null)?.blur();
   };
 
-  const missing = !s.destination && !focused;
+  const missing = !place && !focused;
   return (
-    <div className="field-wrap field-to">
+    <div className={`field-wrap field-place field-${side}`}>
       <label className={`field ${missing ? 'is-error' : ''} ${focused ? 'is-focused' : ''}`}>
-        <Icon name="flight_land" size={22} className="accent" />
+        <Icon name={copy.icon} size={22} className="accent" />
         <span className="field-text">
-          <span className="field-label">{missing ? 'To · choose a destination' : 'To'}</span>
+          <span className="field-label">{missing ? copy.missing : copy.label}</span>
           <input
             className="field-input"
-            value={focused ? text : s.destination ? `${s.destination.city} (${s.destination.iata})` : ''}
+            value={focused ? text : place ? `${place.city} (${place.iata})` : ''}
             placeholder="City or airport"
             role="combobox" aria-expanded={open} aria-autocomplete="list"
             onFocus={() => {
               setFocused(true); setText(''); setHighlight(0);
-              setSuggestions([]); setAnsweredText(null); set({ popover: 'to' });
+              setSuggestions([]); setAnsweredText(null); set({ popover: 'place' });
             }}
-            onBlur={() => { setFocused(false); set(st => ({ popover: st.popover === 'to' ? null : st.popover })); }}
-            onChange={e => { setText(e.target.value); setHighlight(0); set({ popover: 'to' }); }}
+            onBlur={() => { setFocused(false); set(st => ({ popover: st.popover === 'place' ? null : st.popover })); }}
+            onChange={e => { setText(e.target.value); setHighlight(0); set({ popover: 'place' }); }}
             onKeyDown={e => {
               if (e.key === 'ArrowDown') { e.preventDefault(); setHighlight(h => Math.min(suggestions.length - 1, h + 1)); }
               else if (e.key === 'ArrowUp') { e.preventDefault(); setHighlight(h => Math.max(0, h - 1)); }
@@ -151,9 +178,9 @@ function DestinationField({ store }: { store: Store }) {
             }}
           />
         </span>
-        {s.destination && !focused && (
-          <button type="button" className="round-icon-button" title="Clear destination"
-            onMouseDown={e => { e.preventDefault(); set({ destination: null, selectedId: null, hoverId: null, popover: null }); }}
+        {place && !focused && (
+          <button type="button" className="round-icon-button" title={copy.clear}
+            onMouseDown={e => { e.preventDefault(); set({ [copy.key]: null, selectedId: null, hoverId: null, popover: null }); }}
           ><Icon name="close" /></button>
         )}
       </label>
