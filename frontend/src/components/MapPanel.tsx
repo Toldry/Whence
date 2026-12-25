@@ -171,7 +171,7 @@ function RouteCard({ row, focus, pinned, arrival, home, money, currency, round, 
           <span>{row.fare.return_at ? dateRange(row.fare.departure_at, row.fare.return_at, '→') : `${dateRange(row.fare.departure_at, null)} · one way`}</span></div>
         {row.nonstopAlternative && <div className="subtle indent">Nonstop from {money(row.nonstopAlternative.flight)}</div>}
       </div>
-      <BagTags baggage={row.fare.baggage} chosen={bags} money={money} round={round} />
+      <BagTags baggage={row.fare.baggage} chosen={bags} money={money} round={round} cabin={cabin} />
       {legs.length > 0 && row.via && row.fare.self_transfer && (
         <div className="self-transfer-box">
           <div className="self-transfer-head"><Icon name="warning" size={16} />Self-transfer on separate tickets</div>

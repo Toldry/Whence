@@ -148,7 +148,7 @@ export function ResultsList({
                     </span>
                     <span className="price-caption">{hasHome ? 'total trip' : priceCaption}</span>
                   </div>
-                  <BagTags baggage={row.fare.baggage} chosen={bags} money={money} round={s.trip === 'round'} />
+                  <BagTags baggage={row.fare.baggage} chosen={bags} money={money} round={s.trip === 'round'} cabin={s.cabin} />
                   {(() => {
                     const legs = tripLegs(row, { home: hasHome ? s.home : null, arrivalIata: arrivalOf(row), bags, cabin: s.cabin, travellers, trip: s.trip });
                     const itemised = !!row.ground || legs.some(leg => leg.bags.length > 0);
