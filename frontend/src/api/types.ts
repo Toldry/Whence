@@ -1,6 +1,6 @@
 /**
  * The contract between the front end and any fare source (mock or HTTP).
- * Mirrors docs/inbound-api.md (v0.2).
+ * Mirrors docs/inbound-api.md (v0.3).
  * Field names follow the Travelpayouts / Aviasales Data API where they map cleanly.
  */
 
@@ -8,8 +8,8 @@ export type TripType = 'round' | 'oneway';
 export type DateMode = 'flex' | 'exact';
 export type FlexKind = 'weekend' | 'week' | 'custom';
 
-export interface InboundQuery {
-  destination: string;
+/** The trip shape and dates; the same in both directions. */
+export interface TripQuery {
   trip: TripType;
   dateMode: DateMode;
   /** YYYY-MM, used when dateMode is 'flex'. */
@@ -29,6 +29,16 @@ export interface InboundQuery {
   depart: string;
   /** YYYY-MM-DD, used when dateMode is 'exact' and trip is 'round'. */
   returnDate: string;
+}
+
+/** "Every origin to one destination" (GET /api/inbound). */
+export interface InboundQuery extends TripQuery {
+  destination: string;
+}
+
+/** "Every destination from one origin" (GET /api/outbound). */
+export interface OutboundQuery extends TripQuery {
+  origin: string;
 }
 
 export interface Fare {
@@ -86,6 +96,9 @@ export interface InboundResponse {
   meta?: { provider?: string; cached?: boolean; stale?: boolean; generated_at?: string };
 }
 
+/** GET /api/outbound: InboundResponse with `origin` in place of `destination`. */
+export type OutboundResponse = Omit<InboundResponse, 'destination'> & { origin: string };
+
 /** A destination suggestion from GET /api/places. */
 export interface PlaceSuggestion {
   iata: string;
@@ -100,5 +113,6 @@ export interface PlaceSuggestion {
 
 export interface FareSource {
   searchInbound(query: InboundQuery, signal?: AbortSignal): Promise<InboundResponse>;
+  searchOutbound(query: OutboundQuery, signal?: AbortSignal): Promise<OutboundResponse>;
   searchPlaces(text: string, signal?: AbortSignal): Promise<PlaceSuggestion[]>;
 }

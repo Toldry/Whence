@@ -1,10 +1,12 @@
 /**
  * In-browser stand-in for the back end. Produces deterministic, plausible fares in the
- * exact shape of GET /api/inbound, so swapping in the HTTP source needs no UI changes.
+ * exact shape of GET /api/inbound and /api/outbound, so swapping in the HTTP source needs no UI changes.
  *
  * Demo switches via the page URL: ?mock=error | empty | slow
  */
-import type { AirportInfo, Fare, FareSource, InboundQuery, InboundResponse } from './types';
+import type {
+  AirportInfo, Fare, FareSource, InboundQuery, InboundResponse, OutboundQuery, OutboundResponse, TripQuery,
+} from './types';
 import { distanceKm } from '../data/geo';
 import { DESTINATIONS, DESTINATION_BY_IATA, MOCK_AIRPORTS } from '../data/places';
 
@@ -99,7 +101,7 @@ function addDays(date: string, days: number): string {
 }
 const ddmm = (date: string | null) => (date ? date.slice(8, 10) + date.slice(5, 7) : '');
 
-function pickDates(query: InboundQuery, random: () => number): [string, string | null] {
+function pickDates(query: TripQuery, random: () => number): [string, string | null] {
   if (query.dateMode === 'exact') return [query.depart, query.trip === 'oneway' ? null : query.returnDate];
   const [year, month] = query.month.split('-').map(Number);
   const monthIndex = month - 1;
@@ -134,66 +136,114 @@ function generatedSeeds(origin: AirportInfo, destination: { iata: string; lat: n
   return [seed(Math.round(base), transfers, airlines, Math.floor(random() * 160))];
 }
 
-function buildResponse(query: InboundQuery, mode: string | null): InboundResponse {
-  const destination = DESTINATION_BY_IATA[query.destination];
-  const empty: InboundResponse = { destination: query.destination, currency: 'EUR', fares: [], airports: {} };
-  if (!destination || mode === 'empty') return empty;
+const asAirport = (place: { iata: string; airport: string; city: string; country: string; lat: number; lon: number }):
+  AirportInfo => ({ iata: place.iata, name: place.airport, city: place.city, country: place.country, lat: place.lat, lon: place.lon });
 
+/** Every place the mock can fly to or from: the origin list plus destination-only cities. */
+const MOCK_PLACES: AirportInfo[] = [
+  ...MOCK_AIRPORTS,
+  ...DESTINATIONS.filter(d => !MOCK_AIRPORTS.some(a => a.iata === d.iata)).map(asAirport),
+];
+const MOCK_PLACE_BY_IATA = Object.fromEntries(MOCK_PLACES.map(p => [p.iata, p]));
+
+/** Too close to bother flying, or the same airport. */
+const tooClose = (a: AirportInfo, b: AirportInfo) => a.iata === b.iata || distanceKm(a, b) < 150;
+
+/** Seeds for a route; Lisbon has hand-tuned ones in either direction. */
+function routeSeeds(from: AirportInfo, to: AirportInfo): SeedFare[] {
+  if (to.iata === 'LIS') return LISBON_SEEDS[from.iata] ?? [];
+  if (from.iata === 'LIS' && LISBON_SEEDS[to.iata]) return LISBON_SEEDS[to.iata];
+  return generatedSeeds(from, to);
+}
+
+/**
+ * The fares for one route. Seeded by both ends, so a route prices the same whether
+ * it turned up in an inbound or an outbound search.
+ */
+function routeFares(query: TripQuery, from: AirportInfo, to: AirportInfo, now: number): Fare[] {
   const month = query.dateMode === 'exact' ? query.depart.slice(0, 7) : query.month;
   const lengthFactor = query.dateMode === 'exact' ? 1.07
     : query.flexKind === 'week' ? 0.96
       : query.flexKind === 'custom' ? (query.length <= 2 ? 1.05 : query.length >= 10 ? 0.97 : 1) : 1;
+  return routeSeeds(from, to).map((s, index) => {
+    const random = seededRandom(to.iata + from.iata + month + query.flexKind + index);
+    const multiplier = (MONTH_MULTIPLIER[month.slice(5)] ?? 1) * lengthFactor
+      * (0.93 + random() * 0.14) * (query.trip === 'oneway' ? 0.58 : 1);
+    const [departure, returnDate] = pickDates(query, random);
+    const ageHours = MIN_CACHE_AGE_HOURS + (s.ageSeed / 160) * CACHE_AGE_SPAN_HOURS + random() * 4;
+    return {
+      origin: from.iata,
+      destination: to.iata,
+      price: Math.max(19, Math.round(s.price * multiplier)),
+      transfers: s.transfers,
+      airlines: s.airlines,
+      departure_at: departure,
+      return_at: returnDate,
+      duration_minutes: null,
+      found_at: new Date(now - ageHours * HOUR_MS).toISOString(),
+      link: `https://www.aviasales.com/search/${from.iata}${ddmm(departure)}${to.iata}${ddmm(returnDate)}1`,
+    };
+  });
+}
+
+export function buildResponse(query: InboundQuery, mode: string | null = null): InboundResponse {
+  const found = DESTINATION_BY_IATA[query.destination];
+  const empty: InboundResponse = { destination: query.destination, currency: 'EUR', fares: [], airports: {} };
+  if (!found || mode === 'empty') return empty;
+
+  const destination = asAirport(found);
   const now = Date.now();
   const fares: Fare[] = [];
-  const airports: Record<string, AirportInfo> = {
-    [destination.iata]: {
-      iata: destination.iata, name: destination.airport, city: destination.city,
-      country: destination.country, lat: destination.lat, lon: destination.lon,
-    },
-  };
-
+  const airports: Record<string, AirportInfo> = { [destination.iata]: destination };
   for (const origin of MOCK_AIRPORTS) {
-    if (origin.iata === destination.iata || distanceKm(origin, destination) < 150) continue;
-    const seeds = destination.iata === 'LIS' ? LISBON_SEEDS[origin.iata] ?? [] : generatedSeeds(origin, destination);
-    seeds.forEach((s, index) => {
-      const random = seededRandom(query.destination + origin.iata + month + query.flexKind + index);
-      const multiplier = (MONTH_MULTIPLIER[month.slice(5)] ?? 1) * lengthFactor
-        * (0.93 + random() * 0.14) * (query.trip === 'oneway' ? 0.58 : 1);
-      const [departure, returnDate] = pickDates(query, random);
-      const ageHours = MIN_CACHE_AGE_HOURS + (s.ageSeed / 160) * CACHE_AGE_SPAN_HOURS + random() * 4;
-      fares.push({
-        origin: origin.iata,
-        destination: destination.iata,
-        price: Math.max(19, Math.round(s.price * multiplier)),
-        transfers: s.transfers,
-        airlines: s.airlines,
-        departure_at: departure,
-        return_at: returnDate,
-        duration_minutes: null,
-        found_at: new Date(now - ageHours * HOUR_MS).toISOString(),
-        link: `https://www.aviasales.com/search/${origin.iata}${ddmm(departure)}${destination.iata}${ddmm(returnDate)}1`,
-      });
-      airports[origin.iata] = origin;
-    });
+    if (tooClose(origin, destination)) continue;
+    const routeFound = routeFares(query, origin, destination, now);
+    if (routeFound.length) airports[origin.iata] = origin;
+    fares.push(...routeFound);
   }
   return { destination: destination.iata, currency: 'EUR', fares, airports };
+}
+
+export function buildOutboundResponse(query: OutboundQuery, mode: string | null = null): OutboundResponse {
+  const origin = MOCK_PLACE_BY_IATA[query.origin];
+  const empty: OutboundResponse = { origin: query.origin, currency: 'EUR', fares: [], airports: {} };
+  if (!origin || mode === 'empty') return empty;
+
+  const now = Date.now();
+  const fares: Fare[] = [];
+  const airports: Record<string, AirportInfo> = { [origin.iata]: origin };
+  for (const destination of MOCK_PLACES) {
+    if (tooClose(origin, destination)) continue;
+    const routeFound = routeFares(query, origin, destination, now);
+    if (routeFound.length) airports[destination.iata] = destination;
+    fares.push(...routeFound);
+  }
+  return { origin: origin.iata, currency: 'EUR', fares, airports };
+}
+
+/** Resolves after a demo delay, or fails as ?mock=error asks. */
+function delayed<T>(build: (mode: string | null) => T, signal?: AbortSignal): Promise<T> {
+  const mode = new URLSearchParams(window.location.search).get('mock');
+  const delayMs = mode === 'slow' ? 4000 : 650 + Math.random() * 400;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      if (mode === 'error') reject(new Error('Fare cache unavailable'));
+      else resolve(build(mode));
+    }, delayMs);
+    signal?.addEventListener('abort', () => {
+      clearTimeout(timer);
+      reject(new DOMException('Aborted', 'AbortError'));
+    });
+  });
 }
 
 export function createMockFareSource(): FareSource {
   return {
     searchInbound(query, signal) {
-      const mode = new URLSearchParams(window.location.search).get('mock');
-      const delayMs = mode === 'slow' ? 4000 : 650 + Math.random() * 400;
-      return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => {
-          if (mode === 'error') reject(new Error('Fare cache unavailable'));
-          else resolve(buildResponse(query, mode));
-        }, delayMs);
-        signal?.addEventListener('abort', () => {
-          clearTimeout(timer);
-          reject(new DOMException('Aborted', 'AbortError'));
-        });
-      });
+      return delayed(mode => buildResponse(query, mode), signal);
+    },
+    searchOutbound(query, signal) {
+      return delayed(mode => buildOutboundResponse(query, mode), signal);
     },
     async searchPlaces(text) {
       const needle = text.trim().toLowerCase();
