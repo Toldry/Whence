@@ -5,6 +5,8 @@ import { STALE_ROW_HOURS, type ResultRow, type SortKey } from '../lib/results';
 import type { Store } from '../state';
 import { TIERS } from '../theme';
 import { BagTags } from './BagTags';
+import { TripBreakdown } from './TripBreakdown';
+import { tripLegs } from '../lib/tripLegs';
 import { Dropdown, Icon, OptionList } from './ui';
 
 export const GROUND_MODE = {
@@ -51,6 +53,9 @@ export function ResultsList({
   const money = (v: number) => formatMoney(v, s.currency);
   const hasHome = s.includeGround;
   const bags = { cabin: s.bagCabin, checked: s.bagChecked };
+  const travellers = { adults: s.adults, children: s.children, infants: s.infants };
+  // Where each row's flight lands: the fixed destination, or the row's own place on an outbound search.
+  const arrivalOf = (row: ResultRow) => (anchor?.direction === 'outbound' ? row.airport.iata : anchor?.iata ?? row.airport.iata);
 
   // When a marker is picked on the map, bring its row into view.
   const lastSelected = useRef<string | null>(null);
@@ -105,7 +110,6 @@ export function ResultsList({
               const hovered = id === s.hoverId;
               const tier = TIERS[row.tier];
               const stale = row.ageHours !== null && row.ageHours >= STALE_ROW_HOURS;
-              const mode = row.ground ? GROUND_MODE[row.ground.mode] : null;
               return (
                 <div key={id} data-id={id} role="button" tabIndex={0}
                   className={`row ${selected ? 'is-selected' : ''} ${hovered ? 'is-hovered' : ''}`}
@@ -145,30 +149,14 @@ export function ResultsList({
                     <span className="price-caption">{hasHome ? 'total trip' : priceCaption}</span>
                   </div>
                   <BagTags baggage={row.fare.baggage} chosen={bags} money={money} round={s.trip === 'round'} />
-                  {(row.bagCost > 0 || row.bagsUnpriced.length > 0) && (
-                    <div className="breakdown">
-                      <span className="breakdown-part"><Icon name="flight" size={15} className="muted" /><strong>{money(row.ticket)}</strong> ticket</span>
-                      {row.bagCost > 0 && <>
-                        <span className="faint">+</span>
-                        <span className="breakdown-part"><Icon name="luggage" size={15} className="muted" /><strong>{money(row.bagCost)}</strong> bags (est.)</span>
-                      </>}
-                      {row.bagsUnpriced.length > 0 && (
-                        <span className="breakdown-warning" title="This fare doesn’t include the bag, and we have no typical fee for this airline, so the price leaves it out.">
-                          <Icon name="warning" size={15} />{unpricedLabel(row.bagsUnpriced)} not priced
-                        </span>
-                      )}
-                    </div>
-                  )}
-                  {row.ground && mode && (
-                    <div className="breakdown">
-                      <span className="breakdown-part"><Icon name="flight" size={15} className="muted" /><strong>{money(row.flight)}</strong> {row.bagCost > 0 ? 'flight + bags' : 'flight'}</span>
-                      <span className="faint">+</span>
-                      <span className="breakdown-part"><Icon name={mode.icon} size={15} className="muted" /><strong>{money(row.groundCost)}</strong> {mode.label}</span>
-                      <span className="faint">=</span>
-                      <strong>{money(row.total)}</strong>
-                      <span className="breakdown-time">{formatDuration(row.ground.minutes)}{s.trip === 'round' ? ' each way' : ''}</span>
-                    </div>
-                  )}
+                  {(() => {
+                    const legs = tripLegs(row, { home: hasHome ? s.home : null, arrivalIata: arrivalOf(row), bags, cabin: s.cabin, travellers, trip: s.trip });
+                    const itemised = !!row.ground || legs.some(leg => leg.bags.length > 0);
+                    return itemised && (
+                      <TripBreakdown legs={legs} home={hasHome ? s.home : null} money={money} round={s.trip === 'round'}
+                        cabin={s.cabin} totalLabel={hasHome ? 'Total trip' : priceCaption} compact />
+                    );
+                  })()}
                 </div>
               );
             })}
