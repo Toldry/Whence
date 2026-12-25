@@ -84,8 +84,10 @@ export function App() {
     cabin: s.cabin,
     travellers: { adults: s.adults, children: s.children, infants: s.infants },
     home: s.includeGround ? s.home : null,
+    bags: { cabin: s.bagCabin, checked: s.bagChecked },
     now,
-  }), [search.loading, search.response, s.destination, s.trip, s.cabin, s.adults, s.children, s.infants, s.includeGround, s.home, now]);
+  }), [search.loading, search.response, s.destination, s.trip, s.cabin, s.adults, s.children, s.infants,
+    s.includeGround, s.home, s.bagCabin, s.bagChecked, now]);
 
   const filters: ResultFilters = {
     scope: scopeFromState(s.from), stops: s.stops, maxPrice: s.maxPrice,
@@ -106,7 +108,8 @@ export function App() {
 
   const money = (v: number) => formatMoney(v, s.currency);
   const pax = s.adults + s.children + s.infants;
-  const priceCaption = (s.trip === 'round' ? 'round trip' : 'one way') + (pax > 1 ? ` · ${pax} travellers` : '');
+  const priceCaption = (s.trip === 'round' ? 'round trip' : 'one way') + (pax > 1 ? ` · ${pax} travellers` : '')
+    + (s.bagCabin || s.bagChecked ? ' · incl. bags' : '');
 
   const knownAges = rows.map(r => r.ageHours).filter((h): h is number => h !== null).sort((a, b) => a - b);
   const ageNote = status.kind === 'loading' ? 'Searching cached fares…'

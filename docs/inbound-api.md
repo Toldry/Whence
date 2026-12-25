@@ -69,7 +69,24 @@ the client scales for cabin and passenger mix (an estimate, labelled as such).
   origins with no cached fare of one stop or fewer). No airline protects the connection.
   `{ "via": "MAD", "layover_minutes": 190, "legs": [leg, leg] }`, where each leg is
   `{ "origin", "destination", "departure_at" (local time with offset), "duration_minutes",
-  "price", "airlines", "link" }`. The fare's `price` is the sum of the legs, `transfers` is 1.
+  "price", "airlines", "link", "baggage" }`. The fare's `price` is the sum of the legs, `transfers` is 1.
+- `baggage`: optional, `null` or absent when unknown. Bags on the cached (cheapest) fare,
+  with cabin bags and checked bags kept apart:
+  ```json
+  { "cabin_bag": false, "checked_bag": false, "checked_bag_pieces": null, "checked_bag_kg": null,
+    "cabin_bag_fee": 40, "checked_bag_fee": 70 }
+  ```
+  - `cabin_bag`: a full-size cabin bag for the overhead locker is included. `checked_bag`: at
+    least one checked bag is. Each is `true`, `false`, or `null` when unknown.
+  - `checked_bag_pieces`, `checked_bag_kg` (per bag): when `checked_bag` is true and the fare says, else `null`.
+  - `cabin_bag_fee`, `checked_bag_fee`: **estimated** cost of adding one such bag, per traveller,
+    for every flight on the ticket (both ways when `trip=round`), in `currency`. `0` when
+    included; `null` when unknown, when the airline doesn't sell it on its own, or when
+    `currency` is not EUR.
+  - Inclusion is read from the undocumented `static_fare_key` in Travelpayouts booking links
+    (`H` cabin bag, `L` checked bags); fees come from a per-airline table in
+    `backend/src/providers/baggage.ts`. For self-transfers, a bag counts as included only if
+    both tickets include it, and fees are summed over both.
 - `airports`: metadata for every `origin` that appears in `fares`, every `self_transfer.via`, plus the destination.
 
 - `origin` may be a city code (e.g. `LON`) when the upstream only knows the city; its

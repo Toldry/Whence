@@ -3,6 +3,7 @@ import { formatAge, formatDay, formatDuration, formatMoney } from '../lib/format
 import { STALE_ROW_HOURS, type OriginRow, type SortKey } from '../lib/results';
 import type { Store } from '../state';
 import { TIERS } from '../theme';
+import { BagTags } from './BagTags';
 import { Dropdown, Icon, OptionList } from './ui';
 
 export const GROUND_MODE = {
@@ -44,6 +45,7 @@ export function ResultsList({ store, rows, status, sortKey, ageNote, showStaleBa
   const money = (v: number) => formatMoney(v, s.currency);
   const hasHome = s.includeGround;
   const destination = s.destination;
+  const bags = { cabin: s.bagCabin, checked: s.bagChecked };
 
   // When a marker is picked on the map, bring its row into view.
   const lastSelected = useRef<string | null>(null);
@@ -141,9 +143,24 @@ export function ResultsList({ store, rows, status, sortKey, ageNote, showStaleBa
                     </span>
                     <span className="price-caption">{hasHome ? 'total trip' : priceCaption}</span>
                   </div>
+                  <BagTags baggage={row.fare.baggage} chosen={bags} money={money} round={s.trip === 'round'} />
+                  {(row.bagCost > 0 || row.bagsUnpriced.length > 0) && (
+                    <div className="breakdown">
+                      <span className="breakdown-part"><Icon name="flight" size={15} className="muted" /><strong>{money(row.ticket)}</strong> ticket</span>
+                      {row.bagCost > 0 && <>
+                        <span className="faint">+</span>
+                        <span className="breakdown-part"><Icon name="luggage" size={15} className="muted" /><strong>{money(row.bagCost)}</strong> bags (est.)</span>
+                      </>}
+                      {row.bagsUnpriced.length > 0 && (
+                        <span className="breakdown-warning" title="This fare doesn’t include the bag, and we have no typical fee for this airline, so the price leaves it out.">
+                          <Icon name="warning" size={15} />{unpricedLabel(row.bagsUnpriced)} not priced
+                        </span>
+                      )}
+                    </div>
+                  )}
                   {row.ground && mode && (
                     <div className="breakdown">
-                      <span className="breakdown-part"><Icon name="flight" size={15} className="muted" /><strong>{money(row.flight)}</strong> flight</span>
+                      <span className="breakdown-part"><Icon name="flight" size={15} className="muted" /><strong>{money(row.flight)}</strong> {row.bagCost > 0 ? 'flight + bags' : 'flight'}</span>
                       <span className="faint">+</span>
                       <span className="breakdown-part"><Icon name={mode.icon} size={15} className="muted" /><strong>{money(row.groundCost)}</strong> {mode.label}</span>
                       <span className="faint">=</span>
@@ -156,6 +173,7 @@ export function ResultsList({ store, rows, status, sortKey, ageNote, showStaleBa
             })}
             <p className="list-footnote">
               Prices are cached from recent searches, not live fares. Ground costs are estimates for the cheapest usual option.
+              {(s.bagCabin || s.bagChecked) && ' Bag fees are estimates of each airline’s usual price.'}
               {(s.adults + s.children + s.infants > 1 || s.cabin !== 'Economy') && ' Cabin and group prices are scaled estimates.'}
             </p>
           </>
@@ -203,6 +221,10 @@ export function ResultsList({ store, rows, status, sortKey, ageNote, showStaleBa
 export const SELF_TRANSFER_WARNING = 'Whence joined two separate tickets here. No airline guarantees the '
   + 'connection: if the first flight is late you may miss the second and have to pay for a new ticket. '
   + 'Bags are not checked through, and you may need a transit visa to collect them and check in again.';
+
+export function unpricedLabel(kinds: string[]): string {
+  return kinds.length > 1 ? 'Bags' : kinds[0] === 'cabin' ? 'Cabin bag' : 'Checked bag';
+}
 
 export function stopsLabel(transfers: number): string {
   return transfers === 0 ? 'Nonstop' : transfers === 1 ? '1 stop' : `${transfers} stops`;

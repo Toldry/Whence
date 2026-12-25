@@ -360,6 +360,29 @@ a.primary-button:hover { color: #fff; filter: brightness(.95); }
 }
 .breakdown-part { display: flex; align-items: center; gap: 4px; }
 .breakdown-time { margin-left: auto; color: var(--ink-5); }
+.breakdown + .breakdown { margin-top: 4px; }
+.breakdown-warning { display: flex; align-items: center; gap: 4px; margin-left: auto; color: var(--warning-ink); }
+
+/* Cabin-bag and checked-bag tags on rows and route cards. */
+.bag-tags { display: flex; flex-wrap: wrap; gap: 5px; margin: 3px 0 1px; }
+.row > .bag-tags { grid-column: 1 / -1; margin-top: 7px; }
+.bag-tag {
+  display: inline-flex; align-items: center; gap: 3px; height: 22px; padding: 0 7px; border-radius: 6px;
+  border: 1px solid var(--line-2); background: #fff; color: var(--ink-3); font-size: 12px; font-weight: 500;
+  white-space: nowrap; font-variant-numeric: tabular-nums; cursor: help;
+}
+.bag-tag .icon { color: var(--ink-5); }
+.bag-tag.is-included { border-color: #bfe0c9; background: #eef8f1; color: #1d6b38; }
+.bag-tag.is-included .icon { color: #2a8a4a; }
+.bag-tag.is-fee { color: var(--ink-2); }
+.bag-tag.is-none { color: var(--ink-4); background: #f6f7f9; }
+.bag-tag.is-unknown { color: var(--ink-5); border-style: dashed; }
+.bag-tag.is-chosen.is-fee, .bag-tag.is-chosen.is-none, .bag-tag.is-chosen.is-unknown {
+  border-color: var(--accent-line); background: var(--accent-faint);
+}
+.bag-est { font-size: 10.5px; color: var(--ink-5); margin-left: 1px; }
+.subtle.block { display: block; }
+.popover-explainer.subtle-note { margin-top: 6px; color: var(--ink-4); }
 
 .skeleton-row {
   display: flex; justify-content: space-between; gap: 14px; padding: 16px 20px;

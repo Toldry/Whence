@@ -137,3 +137,54 @@ describe('departure window', () => {
     expect(lyon({ from: '2027-03-10', to: '2027-03-20' }).flight).toBe(126);
   });
 });
+
+describe('bags', () => {
+  const bagged = (origin: string, price: number, baggage: InboundResponse['fares'][number]['baggage']) =>
+    ({ ...fare(origin, price), baggage });
+  const lowCost = {
+    cabin_bag: false, checked_bag: false, checked_bag_pieces: null, checked_bag_kg: null,
+    cabin_bag_fee: 40, checked_bag_fee: 70,
+  };
+  const fullService = {
+    cabin_bag: true, checked_bag: false, checked_bag_pieces: null, checked_bag_kg: null,
+    cabin_bag_fee: 0, checked_bag_fee: 80,
+  };
+  const bagResponse: InboundResponse = {
+    destination: 'LIS', currency: 'EUR',
+    fares: [bagged('LYS', 60, lowCost), bagged('GVA', 90, fullService), bagged('JFK', 400, null)],
+    airports: { LYS: airport('LYS'), GVA: airport('GVA'), JFK: airport('JFK') },
+  };
+  const rowsWith = (bags: { cabin: boolean; checked: boolean }, over: Partial<ResultContext> = {}) =>
+    computeRows(ctx({ response: bagResponse, bags, ...over }), noFilters).sort(SORTERS.price);
+
+  it('changes nothing when no bags are chosen', () => {
+    const rows = rowsWith({ cabin: false, checked: false });
+    expect(rows.map(r => [r.airport.iata, r.flight, r.bagCost])).toEqual([['LYS', 60, 0], ['GVA', 90, 0], ['JFK', 400, 0]]);
+  });
+
+  it('adds a cabin bag only where the fare lacks one, so the ranking can flip', () => {
+    const rows = rowsWith({ cabin: true, checked: false });
+    expect(rows.map(r => [r.airport.iata, r.ticket, r.bagCost, r.flight]))
+      .toEqual([['GVA', 90, 0, 90], ['LYS', 60, 40, 100], ['JFK', 400, 0, 400]]);
+  });
+
+  it('adds cabin and checked fees separately, per traveller but not for infants', () => {
+    const rows = rowsWith({ cabin: true, checked: true }, { travellers: { adults: 2, children: 0, infants: 1 } });
+    const lyon = rows.find(r => r.airport.iata === 'LYS')!;
+    expect(lyon.bagCost).toBe((40 + 70) * 2);
+    const geneva = rows.find(r => r.airport.iata === 'GVA')!;
+    expect(geneva.bagCost).toBe(80 * 2);
+  });
+
+  it('marks fares whose bag fee is unknown and keeps their ticket price', () => {
+    const jfk = rowsWith({ cabin: false, checked: true }).find(r => r.airport.iata === 'JFK')!;
+    expect(jfk.bagCost).toBe(0);
+    expect(jfk.bagsUnpriced).toEqual(['checked']);
+  });
+
+  it('counts bags as included above economy', () => {
+    const lyon = rowsWith({ cabin: true, checked: true }, { cabin: 'Business' }).find(r => r.airport.iata === 'LYS')!;
+    expect(lyon.bagCost).toBe(0);
+    expect(lyon.bagsUnpriced).toEqual([]);
+  });
+});

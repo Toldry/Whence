@@ -1,11 +1,12 @@
 import { useRef } from 'react';
 import { MOCK_AIRPORTS } from '../data/places';
 import { formatAge, formatDuration, formatMoney, km } from '../lib/format';
-import { STALE_ROW_HOURS, type OriginRow } from '../lib/results';
+import { STALE_ROW_HOURS, type BagChoice, type OriginRow } from '../lib/results';
 import type { Store } from '../state';
 import { ACCENT, TIERS } from '../theme';
 import { InboundMap, type MapApi } from './InboundMap';
-import { dateRange, GROUND_MODE, SELF_TRANSFER_WARNING, stopsLabel, type ListStatus } from './ResultsList';
+import { BagTags } from './BagTags';
+import { dateRange, GROUND_MODE, SELF_TRANSFER_WARNING, stopsLabel, unpricedLabel, type ListStatus } from './ResultsList';
 import { Icon } from './ui';
 
 const CARD_WIDTH = 300;
@@ -87,6 +88,7 @@ export function MapPanel({ store, rows, status, legend, priceCaption }: {
         <RouteCard
           row={cardRow} focus={focus} pinned={cardId === selectedId && (!hoverId || hoverId === selectedId)}
           destination={destination} home={home} money={money} round={s.trip === 'round'} caption={priceCaption}
+          bags={{ cabin: s.bagCabin, checked: s.bagChecked }}
           onClose={() => set({ selectedId: null })}
         />
       )}
@@ -94,8 +96,9 @@ export function MapPanel({ store, rows, status, legend, priceCaption }: {
   );
 }
 
-function RouteCard({ row, focus, pinned, destination, home, money, round, caption, onClose }: {
+function RouteCard({ row, focus, pinned, destination, home, money, round, caption, bags, onClose }: {
   row: OriginRow;
+  bags: BagChoice;
   focus: { x: number; y: number; w: number; h: number };
   pinned: boolean;
   destination: { iata: string; city: string };
@@ -111,8 +114,9 @@ function RouteCard({ row, focus, pinned, destination, home, money, round, captio
   // Place above the marker, else below, else beside it.
   const legs = row.via ? row.fare.self_transfer?.legs ?? [] : [];
   // Leg prices scaled like the fare (cabin and party).
-  const legScale = row.fare.price > 0 ? row.flight / row.fare.price : 1;
-  const estimatedHeight = (home ? 300 : 225) + (row.nonstopAlternative ? 20 : 0) + (pinned ? 50 : 0)
+  const legScale = row.fare.price > 0 ? row.ticket / row.fare.price : 1;
+  const bagged = row.bagCost > 0 || row.bagsUnpriced.length > 0;
+  const estimatedHeight = (home ? 300 : 225) + 30 + (bagged ? 30 : 0) + (row.nonstopAlternative ? 20 : 0) + (pinned ? 50 : 0)
     + (legs.length ? 150 + (pinned ? 50 : 0) : 0);
   const clampX = (x: number) => Math.max(HALF_CARD, Math.min(focus.w - HALF_CARD, x));
   let top: number | null = focus.y - 22 - estimatedHeight;
@@ -142,6 +146,7 @@ function RouteCard({ row, focus, pinned, destination, home, money, round, captio
           <span>{row.fare.return_at ? dateRange(row.fare.departure_at, row.fare.return_at, '→') : `${dateRange(row.fare.departure_at, null)} · one way`}</span></div>
         {row.nonstopAlternative && <div className="subtle indent">Nonstop from {money(row.nonstopAlternative.flight)}</div>}
       </div>
+      <BagTags baggage={row.fare.baggage} chosen={bags} money={money} round={round} />
       {legs.length > 0 && row.via && row.fare.self_transfer && (
         <div className="self-transfer-box">
           <div className="self-transfer-head"><Icon name="warning" size={16} />Self-transfer on separate tickets</div>
@@ -155,14 +160,21 @@ function RouteCard({ row, focus, pinned, destination, home, money, round, captio
           <div className="subtle">{formatDuration(row.fare.self_transfer.layover_minutes)} to change planes in {row.via.city}</div>
         </div>
       )}
-      {row.ground && mode && home ? (
+      {(row.ground && mode && home) || bagged ? (
         <div className="card-total">
-          <div className="card-line"><span><Icon name="flight" size={15} className="muted" />Flight {row.airport.iata} → {destination.iata}</span><strong>{money(row.flight)}</strong></div>
+          <div className="card-line"><span><Icon name="flight" size={15} className="muted" />Flight {row.airport.iata} → {destination.iata}</span><strong>{money(row.ticket)}</strong></div>
+          {bagged && (
+            <div className="card-line"><span><Icon name="luggage" size={15} className="muted" />
+              <span>Bags, estimated{row.bagsUnpriced.length > 0 ? ` · ${unpricedLabel(row.bagsUnpriced).toLowerCase()} not priced` : ''}</span></span>
+              <strong>{money(row.bagCost)}</strong></div>
+          )}
+          {row.ground && mode && home && (
           <div className="card-line"><span><Icon name={mode.icon} size={15} className="muted" />
             <span>{row.ground.mode === 'transfer' ? `${home.name} to the airport` : `${home.name} → ${row.airport.city} by ${mode.verb}`} · {formatDuration(row.ground.minutes)}{round ? ' each way, priced both ways' : ''}</span></span>
             <strong>{money(row.groundCost)}</strong></div>
+          )}
           <div className="card-sep" />
-          <div className="card-line card-sum"><span>Total trip</span><span>{money(row.total)}</span></div>
+          <div className="card-line card-sum"><span>{row.ground ? 'Total trip' : caption}</span><span>{money(row.total)}</span></div>
         </div>
       ) : (
         <div className="card-price"><span className="card-price-value">{money(row.flight)}</span><span className="subtle">{caption}</span></div>
