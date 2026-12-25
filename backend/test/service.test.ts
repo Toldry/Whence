@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { finalizeResult } from '../src/service.ts';
+import { finalizeOutbound, finalizeResult } from '../src/service.ts';
 import type { AirportInfo, Fare, InboundQuery, InboundResult } from '../src/types.ts';
 
 const query: InboundQuery = { destination: 'LIS', trip: 'round', dateMode: 'flex', month: '2027-03', flexKind: 'weekend' };
@@ -50,4 +50,17 @@ test('keeps the cheapest fare with one stop or fewer, and the self-transfer hub 
   const result = finalizeResult(raw, query, '2026-11-10');
   assert.deepEqual(result.fares.map((f) => `${f.origin}:${f.price}`), ['ROM:200', 'ROM:300']);
   assert.ok(result.airports.MAD);
+});
+
+test('an outbound result is trimmed per destination and drops fares back to the origin', () => {
+  const out = (destination: string, price: number, transfers: number): Fare => ({ ...fare('LYS', price, transfers), destination });
+  const outboundQuery = { origin: 'LYS', trip: 'round', dateMode: 'flex', month: '2027-03', flexKind: 'weekend' } as const;
+  const result = finalizeOutbound({
+    origin: 'LYS', currency: 'EUR',
+    fares: [out('LIS', 126, 0), out('LIS', 98, 1), out('LIS', 140, 0), out('OPO', 48, 0), out('LYS', 10, 0)],
+    airports: { LYS: airport('LYS'), LIS: airport('LIS'), OPO: airport('OPO') },
+  }, outboundQuery, '2026-11-10');
+  assert.equal(result.origin, 'LYS');
+  assert.deepEqual(result.fares.map((f) => `${f.destination}:${f.price}`), ['OPO:48', 'LIS:98', 'LIS:126']);
+  assert.deepEqual(Object.keys(result.airports).sort(), ['LIS', 'LYS', 'OPO']);
 });

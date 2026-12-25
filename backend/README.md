@@ -12,7 +12,7 @@ It serves the contract in [`docs/inbound-api.md`](../docs/inbound-api.md).
 
 ```mermaid
 flowchart LR
-  client[Whence front end] -->|GET /api/inbound| routes[routes.ts]
+  client[Whence front end] -->|GET /api/inbound<br/>GET /api/outbound| routes[routes.ts]
   node[server.ts<br/>Node adapter] --> routes
   worker[worker.ts<br/>Cloudflare Worker] --> routes
   routes --> service[InboundService<br/>cache + trip-shape filter + trim]
@@ -83,6 +83,7 @@ anything at startup. Re-run it now and then to pick up new airports.
 | Route | What it does |
 |---|---|
 | `GET /api/inbound?destination=LIS&trip=round&date_mode=flex&month=2027-03&flex_kind=weekend` | Fares from every origin, per the contract |
+| `GET /api/outbound?origin=LYS&trip=round&date_mode=flex&month=2027-03&flex_kind=weekend` | The reverse: fares to every destination from one origin |
 | `GET /api/places?q=lis` | Destination autocomplete: `[{ iata, name, city, country, country_code, lat, lon, type }]` |
 | `GET /api/health` | `{ ok, provider }` |
 

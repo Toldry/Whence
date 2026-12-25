@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ReferenceData } from '../src/providers/reference-data.ts';
 import { normalizeTimestamp, searchDateOf, TravelpayoutsProvider } from '../src/providers/travelpayouts.ts';
-import type { InboundQuery } from '../src/types.ts';
+import type { InboundQuery, OutboundQuery } from '../src/types.ts';
 import { UpstreamError } from '../src/types.ts';
 
 const reference = ReferenceData.fromRecords({
@@ -163,4 +163,41 @@ test('place search ranks code matches first and folds same-code city and airport
   assert.equal(places[0]?.iata, 'LIS');
   assert.equal(places.filter((p) => p.iata === 'LIS').length, 1);
   assert.deepEqual(reference.searchPlaces('par', 10).map((p) => p.iata).sort(), ['CDG', 'ORY', 'PAR']);
+});
+
+test('an outbound search asks by origin and keeps the origin that was asked for', async () => {
+  const outboundRows = {
+    success: true, currency: 'eur',
+    data: [{
+      origin: 'LIS', destination: 'PAR', origin_airport: 'LIS', destination_airport: 'ORY', price: 52,
+      airline: 'TO', departure_at: '2027-03-12T07:05:00+00:00', return_at: '2027-03-14T20:15:00+01:00',
+      transfers: 0, return_transfers: 0, duration_to: 140, link: '/search/LIS1203PAR14031?t=TO17',
+    }],
+  };
+  const outboundLatest = {
+    success: true, currency: 'eur',
+    data: [
+      { origin: 'LIS', destination: 'PAR', depart_date: '2027-03-12', return_date: '2027-03-14', number_of_changes: 0, value: 55, found_at: '2026-11-08T10:20:00Z' },
+      { origin: 'LIS', destination: 'LON', depart_date: '2027-03-19', return_date: '2027-03-21', number_of_changes: 1, value: 64, found_at: '2026-11-07T09:00:00Z' },
+    ],
+  };
+  const { impl, calls } = fakeFetch((url) => ({
+    status: 200, body: url.pathname.endsWith('prices_for_dates') ? outboundRows : outboundLatest,
+  }));
+  const provider = new TravelpayoutsProvider({ token: 't', referenceData: reference, fetchImpl: impl });
+  const outbound: OutboundQuery = { origin: 'LIS', trip: 'round', dateMode: 'flex', month: '2027-03', flexKind: 'weekend' };
+  const result = await provider.searchOutbound(outbound);
+
+  assert.equal(calls.length, 6);
+  for (const call of calls) {
+    assert.equal(call.searchParams.get('origin'), 'LIS');
+    assert.equal(call.searchParams.get('destination'), null);
+    assert.equal(call.searchParams.get('market'), 'pt'); // auto: origin country
+  }
+  assert.equal(result.origin, 'LIS');
+  // The detailed Paris fare takes its found_at from the matching sighting; London comes from the sighting alone.
+  assert.deepEqual(result.fares.map((f) => `${f.origin}-${f.destination}:${f.price}`), ['LIS-ORY:52', 'LIS-LON:64']);
+  assert.equal(result.fares[0]!.found_at, '2026-11-08T10:20:00.000Z');
+  assert.equal(result.fares[1]!.link, 'https://www.aviasales.com/search/LIS1903LON21031');
+  assert.deepEqual(Object.keys(result.airports).sort(), ['LIS', 'LON', 'ORY']);
 });

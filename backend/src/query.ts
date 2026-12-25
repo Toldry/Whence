@@ -1,7 +1,7 @@
-import type { DateMode, FlexKind, InboundQuery, TripType } from './types.ts';
+import type { DateMode, FlexKind, InboundQuery, OutboundQuery, TripQuery, TripType } from './types.ts';
 
-export type ParseResult =
-  | { ok: true; query: InboundQuery }
+export type ParseResult<Q = InboundQuery> =
+  | { ok: true; query: Q }
   | { ok: false; message: string };
 
 const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -20,11 +20,27 @@ function pickEnum<T extends string>(raw: string | null, allowed: readonly T[], f
 }
 
 /** Validates /api/inbound query parameters (names as in the contract). */
-export function parseInboundQuery(params: URLSearchParams): ParseResult {
+export function parseInboundQuery(params: URLSearchParams): ParseResult<InboundQuery> {
   const destination = (params.get('destination') ?? '').trim().toUpperCase();
   if (!IATA_PATTERN.test(destination)) {
     return { ok: false, message: 'destination must be a 3-letter IATA airport or city code' };
   }
+  const parsed = parseTripQuery(params);
+  return parsed.ok ? { ok: true, query: { destination, ...parsed.query } } : parsed;
+}
+
+/** Validates /api/outbound query parameters: /api/inbound's, with origin in place of destination. */
+export function parseOutboundQuery(params: URLSearchParams): ParseResult<OutboundQuery> {
+  const origin = (params.get('origin') ?? '').trim().toUpperCase();
+  if (!IATA_PATTERN.test(origin)) {
+    return { ok: false, message: 'origin must be a 3-letter IATA airport or city code' };
+  }
+  const parsed = parseTripQuery(params);
+  return parsed.ok ? { ok: true, query: { origin, ...parsed.query } } : parsed;
+}
+
+/** The trip shape and dates, which both directions share. */
+function parseTripQuery(params: URLSearchParams): ParseResult<TripQuery> {
   const trip = pickEnum<TripType>(params.get('trip'), ['round', 'oneway'], 'round');
   if (!trip) return { ok: false, message: 'trip must be "round" or "oneway"' };
   const dateMode = pickEnum<DateMode>(params.get('date_mode'), ['flex', 'exact'], 'flex');
@@ -33,13 +49,13 @@ export function parseInboundQuery(params: URLSearchParams): ParseResult {
   if (dateMode === 'exact') {
     const depart = params.get('depart') ?? '';
     if (!isValidDate(depart)) return { ok: false, message: 'depart must be a date, YYYY-MM-DD' };
-    if (trip === 'oneway') return { ok: true, query: { destination, trip, dateMode, depart } };
+    if (trip === 'oneway') return { ok: true, query: { trip, dateMode, depart } };
     const returnDate = params.get('return') ?? '';
     if (!isValidDate(returnDate)) {
       return { ok: false, message: 'return must be a date, YYYY-MM-DD, for round trips' };
     }
     if (returnDate < depart) return { ok: false, message: 'return must not be before depart' };
-    return { ok: true, query: { destination, trip, dateMode, depart, return: returnDate } };
+    return { ok: true, query: { trip, dateMode, depart, return: returnDate } };
   }
 
   const month = params.get('month') ?? '';
@@ -48,12 +64,12 @@ export function parseInboundQuery(params: URLSearchParams): ParseResult {
   if (!flexKind) return { ok: false, message: 'flex_kind must be "weekend", "week" or "custom"' };
   const departWindow = parseDepartWindow(params, month);
   if (typeof departWindow === 'string') return { ok: false, message: departWindow };
-  if (flexKind !== 'custom') return { ok: true, query: { destination, trip, dateMode, month, flexKind, ...departWindow } };
+  if (flexKind !== 'custom') return { ok: true, query: { trip, dateMode, month, flexKind, ...departWindow } };
   const length = Number(params.get('length'));
   if (!Number.isInteger(length) || length < 1 || length > 31) {
     return { ok: false, message: 'length must be a whole number of days, 1 to 31' };
   }
-  return { ok: true, query: { destination, trip, dateMode, month, flexKind, length, ...departWindow } };
+  return { ok: true, query: { trip, dateMode, month, flexKind, length, ...departWindow } };
 }
 
 /** Optional depart_from / depart_to, each a date inside `month`; an error message when invalid. */
@@ -77,11 +93,20 @@ function parseDepartWindow(
 
 /** A stable cache key: the same search always maps to the same string. */
 export function queryCacheKey(query: InboundQuery): string {
+  return [query.destination, ...tripKeyParts(query)].join('|');
+}
+
+/** The outbound key starts with "out", which no IATA destination code can be. */
+export function outboundCacheKey(query: OutboundQuery): string {
+  return ['out', query.origin, ...tripKeyParts(query)].join('|');
+}
+
+function tripKeyParts(query: TripQuery): (string | number)[] {
   return [
-    query.destination, query.trip, query.dateMode, query.month ?? '', query.flexKind ?? '',
+    query.trip, query.dateMode, query.month ?? '', query.flexKind ?? '',
     query.length ?? '', query.depart ?? '', query.return ?? '',
     query.departFrom ?? '', query.departTo ?? '',
-  ].join('|');
+  ];
 }
 
 const DAY_MS = 86_400_000;
@@ -101,7 +126,7 @@ export const CUSTOM_LENGTH_TOLERANCE = 1;
  * `today` excludes departures already in the past.
  */
 export function fitsTripShape(
-  query: InboundQuery, departDate: string, returnDate: string | null, today: string,
+  query: TripQuery, departDate: string, returnDate: string | null, today: string,
 ): boolean {
   if (departDate < today) return false;
   if (query.trip === 'round' && !returnDate) return false;

@@ -1,4 +1,4 @@
-# Inbound search API contract (v0.2, agreed)
+# Inbound search API contract (v0.3)
 
 Proposed by the front-end thread. The back-end thread owns the implementation;
 change this file if something doesn't fit, and tell the front-end thread.
@@ -76,6 +76,30 @@ the client scales for cabin and passenger mix (an estimate, labelled as such).
   `airports` entry then has the city-centre coordinates and a name like "London (all airports)".
 - `meta` (optional, additive): `{ "provider": "mock" | "travelpayouts", "cached": bool, "stale": bool, "generated_at": ISO }`.
   `stale: true` means the upstream failed and an older cached answer was served.
+
+## `GET /api/outbound`
+
+"Every destination with a cached fare from one origin": `/api/inbound` turned around.
+
+Takes the same parameters as `/api/inbound`, with `origin` (IATA airport or city code)
+in place of `destination`. The answer has the same shape, with `origin` in place of
+`destination` at the top level:
+
+```json
+{
+  "origin": "LYS",
+  "currency": "EUR",
+  "fares": [{ "origin": "LYS", "destination": "OPO", "price": 48, "...": "as in /api/inbound" }],
+  "airports": { "LYS": { "...": "..." }, "OPO": { "...": "..." } },
+  "meta": { "provider": "mock", "cached": false, "stale": false, "generated_at": "..." }
+}
+```
+
+- Every fare's `origin` is the requested code; `destination` varies.
+- `fares`: zero or more per destination (cheapest, cheapest nonstop, cheapest with one stop).
+- `destination` may be a city code (e.g. `LON`) when the upstream only knows the city.
+- `airports`: every `destination` in `fares`, plus the origin.
+- No `self_transfer` fares yet: those are joined for inbound one-way searches only.
 
 ## `GET /api/places?q=lis`
 

@@ -1,4 +1,4 @@
-import { parseInboundQuery } from './query.ts';
+import { parseInboundQuery, parseOutboundQuery } from './query.ts';
 import type { InboundService } from './service.ts';
 import { UpstreamError } from './types.ts';
 
@@ -44,6 +44,12 @@ export async function handleRequest(request: Request, service: InboundService, o
         const parsed = parseInboundQuery(url.searchParams);
         if (!parsed.ok) return json(400, errorBody('invalid_params', parsed.message));
         const result = await service.searchInbound(parsed.query);
+        return json(200, result, { 'Cache-Control': 'public, max-age=300' });
+      }
+      case '/api/outbound': {
+        const parsed = parseOutboundQuery(url.searchParams);
+        if (!parsed.ok) return json(400, errorBody('invalid_params', parsed.message));
+        const result = await service.searchOutbound(parsed.query);
         return json(200, result, { 'Cache-Control': 'public, max-age=300' });
       }
       case '/api/places': {
