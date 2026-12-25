@@ -1,4 +1,5 @@
 import type { AirportInfo, Fare, FareProvider, InboundQuery, InboundResult, Place } from '../types.ts';
+import { baggageOf, LONG_HAUL_KM } from './baggage.ts';
 import { AIRLINE_POOL, AIRPORTS, COUNTRY_CODES, DESTINATIONS, LIS_FARES } from './mock-data.ts';
 import type { MockAirport, MockDestination, MockFare } from './mock-data.ts';
 
@@ -47,6 +48,7 @@ export class MockProvider implements FareProvider {
           duration_minutes: flightMinutes(km, base.s),
           found_at: new Date(now - (base.h + Math.floor(random() * 4)) * 3_600_000).toISOString(),
           link: `https://www.aviasales.com/search/${airport.iata}${ddmm(departDate)}${destination.iata}${ddmm(returnDate)}1`,
+          baggage: mockBaggage(base.a[0], km, query.trip === 'round' ? 2 : 1),
         });
         airports[airport.iata] = describe(airport);
       });
@@ -64,6 +66,26 @@ export class MockProvider implements FareProvider {
     }
     return [...places.values()].slice(0, limit);
   }
+}
+
+/** IATA codes for the mock airline names, so mock fares get the real bag policies. */
+const MOCK_AIRLINE_CODES: Record<string, string> = {
+  Iberia: 'IB', Vueling: 'VY', 'TAP Air Portugal': 'TP', Ryanair: 'FR', easyJet: 'U2', 'British Airways': 'BA',
+  'Aer Lingus': 'EI', 'Air France': 'AF', Transavia: 'HV', KLM: 'KL', 'Brussels Airlines': 'SN', Lufthansa: 'LH',
+  Eurowings: 'EW', 'Wizz Air': 'W6', LOT: 'LO', Austrian: 'OS', SAS: 'SK', Norwegian: 'DY', Finnair: 'AY',
+  'ITA Airways': 'AZ', Aegean: 'A3', 'Turkish Airlines': 'TK', Delta: 'DL', United: 'UA',
+  'American Airlines': 'AA', 'Air Canada': 'AC', 'Air Transat': 'TS',
+};
+const MOCK_LOW_COST = new Set(['VY', 'FR', 'U2', 'HV', 'EW', 'W6', 'DY', 'EI']);
+
+/** A fare key like the real cache sends: low-cost fares carry no bags, long-haul fares one checked bag. */
+function mockBaggage(airlineName: string | undefined, km: number, flights: number) {
+  const airline = airlineName ? MOCK_AIRLINE_CODES[airlineName] : undefined;
+  if (!airline) return null;
+  const cabin = MOCK_LOW_COST.has(airline) ? 'H0' : 'H1';
+  const checked = !MOCK_LOW_COST.has(airline) && km >= LONG_HAUL_KM ? 'L1_1_23' : 'L0';
+  const link = `https://example.invalid/?static_fare_key=${encodeURIComponent(`TY|P1|${cabin}|${checked}|CH0|R0`)}`;
+  return baggageOf({ link, airline, km, flights, currency: 'EUR' });
 }
 
 function describe(item: MockAirport | MockDestination): AirportInfo {

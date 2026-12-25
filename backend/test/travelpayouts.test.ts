@@ -29,7 +29,7 @@ const pricesForDates = {
     airline: 'TO', flight_number: '3400', departure_at: '2027-03-12T07:05:00+01:00',
     return_at: '2027-03-14T20:15:00+00:00', transfers: 0, return_transfers: 0,
     duration: 290, duration_to: 145, duration_back: 145,
-    link: '/search/PAR1203LIS14031?t=TO17',
+    link: '/search/PAR1203LIS14031?t=TO17&static_fare_key=TY%7CP1%7CH0%7CL0%7CCH0%7CR0%7CTBC0',
   }],
 };
 const latestPrices = {
@@ -81,7 +81,12 @@ test('merges both endpoints into contract fares with metadata', async () => {
     origin: 'ORY', destination: 'LIS', price: 47, transfers: 0, airlines: ['Transavia France'],
     departure_at: '2027-03-12', return_at: '2027-03-14', duration_minutes: 145,
     found_at: '2026-11-08T10:20:00.000Z',
-    link: 'https://www.aviasales.com/search/PAR1203LIS14031?t=TO17&marker=12345',
+    link: 'https://www.aviasales.com/search/PAR1203LIS14031?t=TO17&static_fare_key=TY%7CP1%7CH0%7CL0%7CCH0%7CR0%7CTBC0&marker=12345',
+    // Transavia, Paris-Lisbon: no bags on the cheapest fare, so both fees, there and back.
+    baggage: {
+      cabin_bag: false, checked_bag: false, checked_bag_pieces: null, checked_bag_kg: null,
+      cabin_bag_fee: 30, checked_bag_fee: 60,
+    },
   });
   // London only appears in latest prices: city-level origin, no airline.
   const london = result.fares.find((f) => f.origin === 'LON')!;

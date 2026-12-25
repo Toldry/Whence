@@ -41,6 +41,29 @@ export interface Fare {
    * itinerary an airline sells. Absent or null for ordinary fares.
    */
   self_transfer?: SelfTransfer | null;
+  /** What the fare includes for bags; absent or null when the upstream does not say. */
+  baggage?: FareBaggage | null;
+}
+
+/**
+ * Bags on the cheapest fare that was cached. Inclusion is read from the fare; fees
+ * are Whence's estimates of what adding the bag usually costs with that airline.
+ */
+export interface FareBaggage {
+  /** Full-size cabin bag for the overhead locker. null when unknown. */
+  cabin_bag: boolean | null;
+  /** At least one checked (hold) bag. null when unknown. */
+  checked_bag: boolean | null;
+  /** When checked_bag is true: bags per traveller and kg per bag, null when not stated. */
+  checked_bag_pieces: number | null;
+  checked_bag_kg: number | null;
+  /**
+   * Estimated cost to add one bag of that kind, per traveller, for every flight on
+   * the ticket (both ways on round trips), in the response currency. 0 when included,
+   * null when unknown or when the airline does not sell it on its own.
+   */
+  cabin_bag_fee: number | null;
+  checked_bag_fee: number | null;
 }
 
 export interface SelfTransfer {
@@ -61,6 +84,7 @@ export interface SelfTransferLeg {
   price: number;
   airlines: string[];
   link: string;
+  baggage?: FareBaggage | null;
 }
 
 export interface AirportInfo {
