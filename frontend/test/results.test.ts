@@ -54,6 +54,16 @@ describe('computeRows', () => {
     expect(flightOnly.find(r => r.airport.iata === 'LYS')).toBeDefined();
   });
 
+  it('lists the home airport outside the From area when a home city is set', () => {
+    const swiss: ResultFilters = { ...noFilters, scope: { type: 'country', countries: ['CH'] } };
+    const withHome = computeRows(ctx({ home: HOME_BY_NAME.Lyon }), swiss).map(r => r.airport.iata).sort();
+    expect(withHome).toEqual(['GVA', 'LYS']);
+    // Without home the area alone decides, and other filters still apply to the home airport.
+    expect(computeRows(ctx(), swiss).map(r => r.airport.iata)).toEqual(['GVA']);
+    const capped = computeRows(ctx({ home: HOME_BY_NAME.Lyon }), { ...swiss, maxPrice: 100 });
+    expect(capped.map(r => r.airport.iata)).toEqual(['GVA']);
+  });
+
   it('sends an island home to the mainland by flight', () => {
     const palma = { name: 'Palma', iata: 'PMI', country: 'Spain', lat: 39.57, lon: 2.65 };
     const barcelona = { iata: 'BCN', country: 'Spain', lat: 41.297, lon: 2.078 };

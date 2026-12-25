@@ -47,7 +47,10 @@ export interface BagChoice {
 export const NO_BAGS: BagChoice = { cabin: false, checked: false };
 
 export interface ResultFilters {
-  /** Limits the open side: origins of an inbound search, destinations of an outbound one. */
+  /**
+   * Limits the open side: origins of an inbound search, destinations of an outbound one.
+   * An inbound search with a home city also keeps the home airport (see isHomeAirport).
+   */
   scope: OriginScope;
   stops: StopsFilter;
   /**
@@ -201,6 +204,15 @@ function groundFor(ctx: ResultContext, airport: AirportInfo): { ground: GroundEs
   return { ground, groundCost: ground.cost * (ctx.trip === 'round' ? 2 : 1) * groundPassengerFactor(ctx.travellers) };
 }
 
+/**
+ * An inbound origin the traveller can reach from home by a short transfer: their own
+ * airport. With a home city set it is always listed, whatever the "From" area says,
+ * so the direct trip sits beside the ones that start with a train or bus to elsewhere.
+ */
+export function isHomeAirport(ctx: ResultContext, option: FareOption): boolean {
+  return !!ctx.home && ctx.direction !== 'outbound' && estimateGround(ctx.home, option.departure).mode === 'transfer';
+}
+
 export function computeRows(ctx: ResultContext, filters: ResultFilters): ResultRow[] {
   const byPlace = new Map<string, FareOption[]>();
   const groundByDeparture = new Map<string, ReturnType<typeof groundFor>>();
@@ -210,7 +222,7 @@ export function computeRows(ctx: ResultContext, filters: ResultFilters): ResultR
     return groundByDeparture.get(iata)!;
   };
   for (const option of fareOptions(ctx)) {
-    if (!inScope(option.airport, filters.scope)) continue;
+    if (!inScope(option.airport, filters.scope) && !isHomeAirport(ctx, option)) continue;
     if (filters.departWindow) {
       const departDate = option.fare.departure_at.slice(0, 10);
       if (departDate < filters.departWindow.from || departDate > filters.departWindow.to) continue;
