@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Fare, FareBaggage } from '../src/api/types';
 import { HOME_BY_NAME, MOCK_AIRPORTS } from '../src/data/places';
 import { estimateGround } from '../src/data/geo';
-import { bagCostFor, homeFlightBagLines, type ResultRow } from '../src/lib/results';
+import { bagCostFor, homeFlightBagLines, priceWarnings, type ResultRow } from '../src/lib/results';
 import { legsTotal, tripLegs } from '../src/lib/tripLegs';
 
 const airport = (iata: string) => MOCK_AIRPORTS.find(a => a.iata === iata)!;
@@ -25,7 +25,7 @@ function row(over: Partial<Fare> = {}, home = HOME_BY_NAME.Lyon): ResultRow {
   const groundBagCost = homeFlightBagLines(ground, checked, 'Economy', solo, 'oneway').reduce((s, l) => s + l.cost, 0);
   return {
     fare: theFare, airport: airport('JFK'), departure: airport('JFK'), via: over.self_transfer ? { iata: 'KEF', city: 'Reykjavík' } : null,
-    ticket: theFare.price, bagCost, flight: theFare.price + bagCost, durationMinutes: 480,
+    ticket: theFare.price, bagCost, bagsUnpriced: [], flight: theFare.price + bagCost, durationMinutes: 480,
     ground, groundCost: ground.cost, groundBagCost,
     total: theFare.price + bagCost + ground.cost + groundBagCost,
   } as unknown as ResultRow;
@@ -73,5 +73,36 @@ describe('tripLegs', () => {
   it('puts no bags on a ground transfer', () => {
     const r = { ...row(), ground: estimateGround(HOME_BY_NAME.Lyon, airport('LYS')) } as ResultRow;
     expect(tripLegs(r, ctx)[0]).toMatchObject({ mode: 'transfer', bags: [] });
+  });
+});
+
+describe('priceWarnings', () => {
+  const none = { cabin: false, checked: false };
+
+  it('flags a flight from home priced by the distance formula, and drops the flag for a real fare', () => {
+    const r = row();
+    expect(r.ground?.mode).toBe('flight');
+    expect(priceWarnings(r, checked, 'Economy').estimatedHomeFlight).toBe(true);
+    expect(tripLegs(r, ctx)[0].estimated).toBe(true);
+    const priced = { ...r, ground: { ...r.ground!, fromFare: true } };
+    expect(priceWarnings(priced, checked, 'Economy').estimatedHomeFlight).toBe(false);
+    expect(tripLegs(priced, ctx)[0].estimated).toBe(false);
+  });
+
+  it('says a checked bag is left out when it is not chosen and a flight lacks one', () => {
+    expect(priceWarnings(row(), none, 'Economy').checkedBag).toBe('left-out');
+    // Above economy the bag counts as included.
+    expect(priceWarnings(row(), none, 'Business').checkedBag).toBe(null);
+  });
+
+  it('needs no bag warning when the bag is chosen and priced, or included with no flight from home', () => {
+    expect(priceWarnings(row(), checked, 'Economy').checkedBag).toBe(null);
+    const nearHome = { ...row({ baggage: baggage({ checked_bag: true }) }), ground: null };
+    expect(priceWarnings(nearHome, none, 'Economy').checkedBag).toBe(null);
+  });
+
+  it('says a chosen checked bag is unpriced when its fee is unknown', () => {
+    const r = { ...row({ baggage: baggage({ checked_bag_fee: null }) }), bagsUnpriced: ['checked'] } as ResultRow;
+    expect(priceWarnings(r, checked, 'Economy').checkedBag).toBe('unpriced');
   });
 });
