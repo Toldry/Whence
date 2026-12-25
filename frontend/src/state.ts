@@ -7,7 +7,7 @@ import type { FitRequest, FocusPoint } from './components/InboundMap';
 export type PopoverKey =
   /** `place` is the search box for the fixed side; `area` the picker for the open side. */
   | 'currency' | 'trip' | 'pax' | 'cabin' | 'place' | 'area' | 'dates'
-  | 'stops' | 'price' | 'airlines' | 'duration' | 'bags' | 'home' | 'sort' | 'groundInfo';
+  | 'stops' | 'price' | 'airlines' | 'duration' | 'bags' | 'home' | 'sort' | 'groundInfo' | 'live';
 
 /** A set of places: anywhere, some regions or countries, or a circle around a city. */
 export interface AreaState {

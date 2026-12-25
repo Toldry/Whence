@@ -1,11 +1,18 @@
 import { parseInboundQuery, parseOutboundQuery } from './query.ts';
 import type { InboundService } from './service.ts';
 import { UpstreamError } from './types.ts';
+import { LiveError, MAX_LOOKUP_TRIPS, parseTrips } from './live/service.ts';
+import type { LiveService } from './live/service.ts';
 
 export interface RouteOptions {
   /** Origins allowed to call the API from a browser; "*" allows any. */
   corsOrigins: string[];
+  /** Live prices; without it the /api/live routes answer as unconfigured. */
+  live?: LiveService;
 }
+
+/** The header a live check carries its passphrase in. */
+export const LIVE_KEY_HEADER = 'X-Whence-Live-Key';
 
 const errorBody = (code: string, message: string) => ({ error: { code, message } });
 
@@ -30,14 +37,38 @@ export async function handleRequest(request: Request, service: InboundService, o
 
   if (request.method === 'OPTIONS') {
     return new Response(null, {
-      status: 204, headers: { ...cors, 'Access-Control-Allow-Methods': 'GET, OPTIONS', 'Access-Control-Max-Age': '86400' },
+      status: 204,
+      headers: {
+        ...cors, 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+        'Access-Control-Allow-Headers': `Content-Type, ${LIVE_KEY_HEADER}`, 'Access-Control-Max-Age': '86400',
+      },
     });
   }
-  if (request.method !== 'GET') return json(405, errorBody('method_not_allowed', 'Only GET is supported'));
 
   const url = new URL(request.url);
+  const isLivePost = request.method === 'POST' && (url.pathname === '/api/live/lookup' || url.pathname === '/api/live/check');
+  if (request.method !== 'GET' && !isLivePost) {
+    return json(405, errorBody('method_not_allowed', 'Only GET is supported here'));
+  }
   try {
     switch (url.pathname) {
+      case '/api/live/status': {
+        if (!options.live) return json(200, { configured: false });
+        return json(200, await options.live.status(), { 'Cache-Control': 'no-store' });
+      }
+      case '/api/live/lookup': {
+        if (!isLivePost) return json(405, errorBody('method_not_allowed', 'Use POST'));
+        if (!options.live) return json(200, { results: [] });
+        const trips = parseTrips(await request.json().catch(() => null), MAX_LOOKUP_TRIPS);
+        return json(200, { results: await options.live.lookup(trips) }, { 'Cache-Control': 'no-store' });
+      }
+      case '/api/live/check': {
+        if (!isLivePost) return json(405, errorBody('method_not_allowed', 'Use POST'));
+        if (!options.live) return json(503, errorBody('live_unconfigured', 'Live prices are not set up on this server.'));
+        const trips = parseTrips(await request.json().catch(() => null), MAX_LOOKUP_TRIPS);
+        const answer = await options.live.check(trips, request.headers.get(LIVE_KEY_HEADER));
+        return json(200, answer, { 'Cache-Control': 'no-store' });
+      }
       case '/api/health':
         return json(200, { ok: true, provider: service.providerName });
       case '/api/inbound': {
@@ -61,6 +92,7 @@ export async function handleRequest(request: Request, service: InboundService, o
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    if (error instanceof LiveError) return json(error.status, errorBody(error.code, error.message));
     console.error(`[${request.method} ${url.pathname}]`, message);
     if (error instanceof UpstreamError) {
       return json(502, errorBody('upstream_unavailable', 'The fare source is not responding. Try again shortly.'));

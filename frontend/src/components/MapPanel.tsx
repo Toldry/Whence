@@ -1,5 +1,6 @@
 import { useRef } from 'react';
 import { MOCK_AIRPORTS, type HomeCity } from '../data/places';
+import { liveWas } from '../lib/live';
 import { formatAge, formatDuration, formatMoney, km } from '../lib/format';
 import type { SearchAnchor } from '../lib/anchor';
 import { liveTickets } from '../lib/liveLinks';
@@ -233,10 +234,22 @@ function RouteCard({
       ) : (
         <div className="card-price"><span className="card-price-value">{money(row.flight)}</span><span className="subtle">{caption}</span></div>
       )}
-      <div className={`age ${stale ? 'is-stale' : ''}`}>
-        <Icon name={stale ? 'warning' : 'history'} size={15} />
-        {row.ageHours === null ? 'Price age unknown' : `Price found ${formatAge(row.ageHours)}`}{stale ? ' · may have changed' : ''}
-      </div>
+      {row.fare.live ? (
+        <div className="age is-live">
+          <Icon name="bolt" size={15} />
+          <span>
+            Live on Google Flights {formatAge(row.ageHours)}, was {money(liveWas(row))} cached
+            {row.fare.live.link && (
+              <> · <a href={row.fare.live.link} target="_blank" rel="noopener noreferrer">See it there</a></>
+            )}
+          </span>
+        </div>
+      ) : (
+        <div className={`age ${stale ? 'is-stale' : ''}`}>
+          <Icon name={stale ? 'warning' : 'history'} size={15} />
+          {row.ageHours === null ? 'Price age unknown' : `Price found ${formatAge(row.ageHours)}`}{stale ? ' · may have changed' : ''}
+        </div>
+      )}
       {pinned && tickets.length > 1 && tickets.map((ticket, index) => (
         <a key={index} className="primary-button wide" href={ticket.link} target="_blank" rel="noopener noreferrer"
           title={ticket.fromHome ? `Live prices for the flight from ${home?.name}, on the day it should leave` : undefined}>

@@ -5,6 +5,10 @@ import { ReferenceData } from './providers/reference-data.ts';
 import type { SlimReference } from './providers/reference-data.ts';
 import { TravelpayoutsProvider } from './providers/travelpayouts.ts';
 import { InboundService } from './service.ts';
+import { SerpApiClient } from './live/serpapi.ts';
+import { LiveService } from './live/service.ts';
+import { MemoryLiveStore } from './live/store.ts';
+import type { LiveStore } from './live/types.ts';
 import type { FareCache } from './cache.ts';
 import type { FareProvider, Place, SearchResult } from './types.ts';
 
@@ -18,6 +22,17 @@ export interface AppConfig {
   provider: 'mock' | 'travelpayouts';
   travelpayouts: { token: string; marker?: string; markets: string[] | 'auto'; maxPages: number };
   cache: { ttlMinutes: number; staleHours: number; maxEntries: number };
+  /** Live prices from Google Flights through SerpApi; off while apiKey or passphrase is empty. */
+  live: {
+    apiKey: string;
+    /** Only for tests against a stand-in server; empty means SerpApi itself. */
+    baseUrl: string;
+    passphrase: string;
+    monthlyCap: number;
+    maxPerCheck: number;
+    freshHours: number;
+    keepDays: number;
+  };
 }
 
 const numberFrom = (value: string | undefined, fallback: number) => {
@@ -51,6 +66,16 @@ export function loadConfig(env: EnvVars): AppConfig {
       staleHours: numberFrom(env.CACHE_STALE_HOURS, 24),
       maxEntries: numberFrom(env.CACHE_MAX_ENTRIES, 500),
     },
+    live: {
+      apiKey: (env.SERPAPI_API_KEY ?? '').trim(),
+      baseUrl: (env.SERPAPI_BASE_URL ?? '').trim(),
+      passphrase: (env.WHENCE_LIVE_KEY ?? '').trim(),
+      // The free plan has 250 a month; stopping at 240 leaves room for the count's slack.
+      monthlyCap: numberFrom(env.SERPAPI_MONTHLY_CAP, 240),
+      maxPerCheck: numberFrom(env.LIVE_MAX_PER_CHECK, 10),
+      freshHours: numberFrom(env.LIVE_FRESH_HOURS, 6),
+      keepDays: numberFrom(env.LIVE_KEEP_DAYS, 7),
+    },
   };
 }
 
@@ -80,5 +105,14 @@ export function createService(
   return new InboundService(provider, {
     cache,
     placesCache: new TtlCache<Place[]>({ maxEntries: 2000, ttlMs: 86_400_000, staleMs: 0, shareLoads }),
+  });
+}
+
+/** Live prices; the Worker passes a KV-backed store so quotes outlive the isolate. */
+export function createLiveService(config: AppConfig, store: LiveStore = new MemoryLiveStore()): LiveService {
+  const { apiKey, baseUrl, passphrase, monthlyCap, maxPerCheck, freshHours } = config.live;
+  const client = apiKey ? new SerpApiClient({ apiKey, ...(baseUrl ? { baseUrl } : {}) }) : null;
+  return new LiveService(client, store, {
+    monthlyCap, maxPerCheck, freshHours, passphrase, currency: 'EUR',
   });
 }

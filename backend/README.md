@@ -71,6 +71,32 @@ It is live at https://whence-api.dash-cloudflare-com-endowment533.workers.dev. U
 secret is set, every route answers 503 `misconfigured`. `npm run dev:worker` runs it locally on
 port 8787.
 
+## Live prices
+
+Cached fares are 2 to 7 days old. A live check prices a few trips on Google Flights through
+[SerpApi](https://serpapi.com/google-flights-api): one SerpApi search per trip (a round trip's
+total comes back in that one search). The front end's bolt chip arms it for one search, which
+checks the 5 cheapest rows on screen and switches itself off.
+
+```mermaid
+flowchart LR
+  chip[Armed search] -->|POST /api/live/check<br/>X-Whence-Live-Key| live[LiveService]
+  any[Every search] -->|POST /api/live/lookup| live
+  live --> store[(KV: quotes 7 days,<br/>searches per month)]
+  live -->|only trips with no quote < 6 h,<br/>within the monthly cap| serp[serpapi.com]
+```
+
+- **Nothing is wasted:** every quote is stored, and every search looks up stored quotes for its
+  60 cheapest trips for free, so a price one person paid for shows for everyone for 7 days.
+- **Spend is guarded:** a check needs the `WHENCE_LIVE_KEY` passphrase, at most 10 trips, and
+  stops at `SERPAPI_MONTHLY_CAP`. Searches are counted before they run. The count in KV is a
+  read-then-write, so two checks at the same moment can undercount by a few, which the 10-search
+  margin under the free plan's 250 covers.
+- **Set up:** `npx wrangler secret put SERPAPI_API_KEY` and `npx wrangler secret put WHENCE_LIVE_KEY`
+  (or the dashboard: Workers & Pages > whence-api > Settings > Variables and Secrets).
+- In Node the quotes and the count live in memory and reset on restart.
+- Google Flights can list other sellers than Aviasales, so the two can differ.
+
 ## Reference data
 
 Airport, city, country and airline names come from Travelpayouts' free reference files (about
@@ -86,6 +112,7 @@ anything at startup. Re-run it now and then to pick up new airports.
 | `GET /api/outbound?origin=LYS&trip=round&date_mode=flex&month=2027-03&flex_kind=weekend` | The reverse: fares to every destination from one origin |
 | `GET /api/places?q=lis` | Destination autocomplete: `[{ iata, name, city, country, country_code, lat, lon, type }]` |
 | `GET /api/health` | `{ ok, provider }` |
+| `GET /api/live/status`, `POST /api/live/lookup`, `POST /api/live/check` | Live Google Flights prices; see "Live prices" below |
 
 Errors are `{ "error": { "code", "message" } }`: `invalid_params` (400),
 `upstream_unavailable` (502), `internal_error` (500).
@@ -132,6 +159,13 @@ See `.env.example`. The main knobs:
 | `TRAVELPAYOUTS_MAX_PAGES` | `2` | Pages of 1000 rows per endpoint per market |
 | `CACHE_TTL_MINUTES` | `30` | |
 | `CORS_ORIGINS` | `*` | Comma-separated browser origins allowed by CORS (`CORS_ORIGIN` also works) |
+
+| `SERPAPI_API_KEY` | | Turns live prices on, with `WHENCE_LIVE_KEY` |
+| `WHENCE_LIVE_KEY` | | Passphrase a live check must send |
+| `SERPAPI_MONTHLY_CAP` | `240` | Live searches per calendar month (UTC) |
+| `LIVE_MAX_PER_CHECK` | `10` | |
+| `LIVE_FRESH_HOURS` | `6` | A stored quote this young is reused, not searched again |
+| `LIVE_KEEP_DAYS` | `7` | How long quotes stay in KV |
 
 Each uncached search costs `4 × markets × pages` upstream calls at most. In practice it is 4: no
 response came near 1000 rows (London round trips for a month: 876), so the second page is never read.

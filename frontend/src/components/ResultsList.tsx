@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { formatAge, formatDay, formatDuration, formatMoney } from '../lib/format';
 import type { SearchAnchor } from '../lib/anchor';
 import { priceWarnings, STALE_ROW_HOURS, type ResultRow, type SortKey } from '../lib/results';
+import { liveWas } from '../lib/live';
 import type { Store } from '../state';
 import { TIERS } from '../theme';
 import { BagTags } from './BagTags';
@@ -171,14 +172,22 @@ export function ResultsList({
                     <div className="row-meta">
                       <span>{dateRange(row.fare.departure_at, row.fare.return_at)}</span>
                       <span className="dot">·</span>
-                      <span className={`age ${stale ? 'is-stale' : ''}`}>
-                        <Icon name={stale ? 'warning' : 'history'} size={15} />found {formatAge(row.ageHours)}
-                      </span>
+                      {row.fare.live ? (
+                        <span className="age is-live" title="Checked on Google Flights">
+                          <Icon name="bolt" size={15} />live {formatAge(row.ageHours)}
+                          {' · '}<span className="live-was">{money(liveWas(row))}</span>
+                        </span>
+                      ) : (
+                        <span className={`age ${stale ? 'is-stale' : ''}`}>
+                          <Icon name={stale ? 'warning' : 'history'} size={15} />found {formatAge(row.ageHours)}
+                        </span>
+                      )}
                     </div>
                   </div>
                   <div className="row-price">
-                    <span className={`price-pill ${warnings.estimatedHomeFlight && hasHome ? 'is-estimate' : ''}`}
+                    <span className={`price-pill ${warnings.estimatedHomeFlight && hasHome ? 'is-estimate' : ''} ${row.fare.live ? 'is-live' : ''}`}
                       style={selected ? undefined : { background: tier.bg, color: tier.fg, borderColor: tier.bd }}>
+                      {row.fare.live && <Icon name="bolt" size={14} />}
                       {warnings.estimatedHomeFlight && hasHome ? '~' : ''}{money(row.value)}
                     </span>
                     <span className="price-caption">
@@ -305,3 +314,4 @@ function SkeletonRows() {
     </div>
   );
 }
+

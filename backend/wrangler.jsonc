@@ -1,5 +1,6 @@
 // Cloudflare Worker for the Whence API. Deploy with: npm run deploy
-// Secrets (not in this file): TRAVELPAYOUTS_API_TOKEN, TRAVELPAYOUTS_MARKER
+// Secrets (not in this file): TRAVELPAYOUTS_API_TOKEN, TRAVELPAYOUTS_MARKER,
+//   SERPAPI_API_KEY and WHENCE_LIVE_KEY (live prices stay off until both are set)
 //   npx wrangler secret put TRAVELPAYOUTS_API_TOKEN
 {
   "$schema": "node_modules/wrangler/config-schema.json",
@@ -14,7 +15,11 @@
     "TRAVELPAYOUTS_MARKETS": "auto",
     "TRAVELPAYOUTS_MAX_PAGES": "2",
     "CACHE_TTL_MINUTES": "30",
-    "CACHE_STALE_HOURS": "24"
+    "CACHE_STALE_HOURS": "24",
+    "SERPAPI_MONTHLY_CAP": "240",
+    "LIVE_MAX_PER_CHECK": "10",
+    "LIVE_FRESH_HOURS": "6",
+    "LIVE_KEEP_DAYS": "7"
   },
   "kv_namespaces": [
     { "binding": "FARE_CACHE", "id": "511688992590400ba5690d5191ea7f8a" }
