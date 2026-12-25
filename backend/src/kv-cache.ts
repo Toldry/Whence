@@ -21,10 +21,13 @@ interface Stored<V> { value: V; storedAt: number }
 /**
  * TTL cache with serve-stale-on-error on Workers KV, shared by every isolate.
  * KV is eventually consistent (about 60 s across locations), which is fine for
- * prices that are already days old. Concurrent misses in one isolate share a load.
+ * prices that are already days old.
+ *
+ * Concurrent misses do not share a load. A Worker request cannot wait on a promise
+ * that another request created: if that request ends first (say the browser cancelled
+ * it), the promise never settles and every later request for the key fails with a 500.
  */
 export class KvCache<V> implements FareCache<V> {
-  private readonly inFlight = new Map<string, Promise<V>>();
   private readonly options: KvCacheOptions & { prefix: string; now: () => number };
 
   constructor(options: KvCacheOptions) {
@@ -37,7 +40,7 @@ export class KvCache<V> implements FareCache<V> {
     const age = entry ? this.options.now() - entry.storedAt : Infinity;
     if (entry && age <= this.options.ttlMs) return { value: entry.value, cached: true, stale: false };
     try {
-      return { value: await this.loadShared(storageKey, load), cached: false, stale: false };
+      return { value: await this.loadAndStore(storageKey, load), cached: false, stale: false };
     } catch (error) {
       if (entry && age <= this.options.ttlMs + this.options.staleMs) {
         return { value: entry.value, cached: true, stale: true };
@@ -46,15 +49,11 @@ export class KvCache<V> implements FareCache<V> {
     }
   }
 
-  private loadShared(storageKey: string, load: () => Promise<V>): Promise<V> {
-    const pending = this.inFlight.get(storageKey);
-    if (pending) return pending;
-    const promise = load()
-      // The write is awaited: a Worker may drop work still pending after it responds.
-      .then(async (value) => { await this.store(storageKey, value); return value; })
-      .finally(() => this.inFlight.delete(storageKey));
-    this.inFlight.set(storageKey, promise);
-    return promise;
+  private async loadAndStore(storageKey: string, load: () => Promise<V>): Promise<V> {
+    const value = await load();
+    // The write is awaited: a Worker may drop work still pending after it responds.
+    await this.store(storageKey, value);
+    return value;
   }
 
   private async store(storageKey: string, value: V): Promise<void> {

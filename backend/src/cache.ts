@@ -23,6 +23,11 @@ export interface TtlCacheOptions {
   ttlMs: number;
   /** Extra time past the TTL during which a value may be served if loading fails. */
   staleMs: number;
+  /**
+   * Let concurrent misses for one key share a load (default true). Turn it off on
+   * Workers, where a request cannot wait on a promise another request created.
+   */
+  shareLoads?: boolean;
   now?: () => number;
 }
 
@@ -32,7 +37,7 @@ export class TtlCache<V> implements FareCache<V> {
   private readonly options: Required<TtlCacheOptions>;
 
   constructor(options: TtlCacheOptions) {
-    this.options = { now: Date.now, ...options };
+    this.options = { now: Date.now, shareLoads: true, ...options };
   }
 
   get size(): number { return this.entries.size; }
@@ -56,6 +61,7 @@ export class TtlCache<V> implements FareCache<V> {
   }
 
   private loadShared(key: string, load: () => Promise<V>): Promise<V> {
+    if (!this.options.shareLoads) return load().then((value) => { this.store(key, value); return value; });
     const pending = this.inFlight.get(key);
     if (pending) return pending;
     const promise = load()

@@ -27,7 +27,10 @@ function appFor(env: WorkerEnv) {
       staleMs: config.cache.staleHours * 3_600_000,
     })
     : undefined;
-  app = { service: createService(config, undefined, cache), options: { corsOrigins: config.corsOrigins } };
+  app = { service: createService(config, undefined, cache, {
+    // A request cannot wait on a promise another request created (see KvCache).
+    shareLoads: false,
+  }), options: { corsOrigins: config.corsOrigins } };
   return app;
 }
 
