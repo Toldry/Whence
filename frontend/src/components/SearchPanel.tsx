@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { fareSource, type PlaceSuggestion } from '../api';
 import type { Destination } from '../data/places';
 import { addDays, formatDay, formatMonth } from '../lib/format';
@@ -9,8 +9,10 @@ import { DualRange, Dropdown, Icon, OptionList, PrimaryButton, sliderPosition } 
 
 const CABINS = ['Economy', 'Premium economy', 'Business', 'First'] as const;
 
-export function SearchPanel({ store, airportCounts, matchCount }: {
+export function SearchPanel({ store, airportCounts, matchCount, liveControl }: {
   store: Store;
+  /** The live-price chip, after the cabin picker. */
+  liveControl?: ReactNode;
   /** Places on the open side with fares per country, for the counts in the area picker. */
   airportCounts: AirportCounts;
   matchCount: number | null;
@@ -78,6 +80,7 @@ export function SearchPanel({ store, airportCounts, matchCount }: {
           <OptionList options={CABINS.map(c => [c, c] as [string, string])} value={s.cabin}
             onPick={cabin => set({ cabin, popover: null })} />
         </Dropdown>
+        {liveControl}
       </div>
 
       <div className="search-fields">

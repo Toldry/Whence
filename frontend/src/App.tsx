@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usingMockData, type TripQuery } from './api';
 import { countryCodeOf } from './data/regions';
 import { distanceKm } from './data/geo';
@@ -23,6 +23,10 @@ import { Icon } from './components/ui';
 import { CurrencyPicker } from './components/CurrencyPicker';
 import { BrandMark } from './components/BrandMark';
 import { stateFromParams, urlForState } from './lib/urlState';
+import { applyLive } from './lib/live';
+import { useLive } from './lib/useLive';
+import { LiveChip } from './components/LiveChip';
+import type { Fare } from './api';
 
 /** The starting state: the defaults, overridden by whatever the page URL carries. */
 function stateFromUrl(): AppState {
@@ -104,7 +108,12 @@ export function App() {
   }, [loading, set]);
 
   // Without a search (the fixed side cleared) an old answer must not linger.
-  const response = loading || !fareSearch ? null : search.response;
+  const rawResponse = loading || !fareSearch ? null : search.response;
+  // The fares an armed search checks live: the cheapest rows on screen (set below, each render).
+  const liveCandidates = useRef<Fare[]>([]);
+  const live = useLive(rawResponse, () => liveCandidates.current);
+  // Live quotes replace the cached prices they cover, so rows, sorting and the map follow them.
+  const response = useMemo(() => applyLive(rawResponse, live.quotes), [rawResponse, live.quotes]);
   const context: ResultContext = useMemo(() => ({
     direction: s.direction,
     response,
@@ -128,6 +137,12 @@ export function App() {
   const sortKey = s.sort === 'total' && !context.home ? 'price' : s.sort;
   const rows = computeRows(context, filters).sort(SORTERS[sortKey]);
   const binStarts = assignTiers(rows);
+  const freshMs = (live.status?.fresh_hours ?? 6) * 3.6e6;
+  liveCandidates.current = rows
+    .filter(row => !row.via && !(row.fare.live && now - Date.parse(row.fare.live.checked_at) < freshMs))
+    .sort((a, b) => a.value - b.value)
+    .map(row => row.fare);
+  const liveRows = rows.filter(row => row.fare.live).length;
   const totalFares = context.response?.fares.length ?? 0;
 
   const status: ListStatus = !anchor ? { kind: outbound ? 'no-origin' : 'no-destination' }
@@ -141,12 +156,13 @@ export function App() {
   const priceCaption = (s.trip === 'round' ? 'round trip' : 'one way') + (pax > 1 ? ` · ${pax} travellers` : '')
     + (s.bagCabin || s.bagChecked ? ' · incl. bags' : '');
 
-  const knownAges = rows.map(r => r.ageHours).filter((h): h is number => h !== null).sort((a, b) => a - b);
+  const knownAges = rows.filter(r => !r.fare.live).map(r => r.ageHours).filter((h): h is number => h !== null).sort((a, b) => a - b);
   const ageNote = loading ? 'Searching cached fares…'
     : knownAges.length ? `Cached prices, found ${formatAge(knownAges[0])} to ${formatAge(knownAges[knownAges.length - 1])}`
       : 'Cached prices, typically 2–7 days old';
+  const ageNoteLive = liveRows && !loading ? `${ageNote} · ${liveRows} live from Google Flights` : ageNote;
   const ageNoteWithSource = context.response?.meta?.stale
-    ? `${ageNote}. The fare service didn’t respond, so this is an older saved answer.` : ageNote;
+    ? `${ageNoteLive}. The fare service didn’t respond, so this is an older saved answer.` : ageNoteLive;
   const medianAge = knownAges.length ? knownAges[Math.floor(knownAges.length / 2)] : 0;
 
   const ranges = filterRanges(context, filters);
@@ -178,7 +194,9 @@ export function App() {
       </header>
 
       <div className="search-area">
-        <SearchPanel store={store} airportCounts={airportCounts} matchCount={scopeMatchCount} />
+        <SearchPanel store={store} airportCounts={airportCounts} matchCount={scopeMatchCount}
+          liveControl={<LiveChip live={live} open={s.popover === 'live'} onToggle={() => store.togglePopover('live')}
+            onClose={store.closePopover} hasResults={!!rawResponse && rows.length > 0} />} />
       </div>
       <FilterBar store={store} ranges={ranges} />
 

@@ -60,6 +60,21 @@ export interface Fare {
   self_transfer?: SelfTransfer | null;
   /** What the cached fare includes for bags; absent or null when unknown. */
   baggage?: FareBaggage | null;
+  /**
+   * Set by the front end when a live Google Flights price replaced the cached one
+   * (see lib/live.ts); price, transfers, airlines and found_at are then the live ones.
+   */
+  live?: FareLive | null;
+}
+
+/** Where a live price came from, kept on the fare it replaced. */
+export interface FareLive {
+  /** The cached price it replaced, same units as Fare.price. */
+  cached_price: number;
+  /** When the live search ran, ISO 8601 UTC. */
+  checked_at: string;
+  /** The search on Google Flights, or null. */
+  link: string | null;
 }
 
 /**
@@ -135,4 +150,56 @@ export interface FareSource {
   searchInbound(query: InboundQuery, signal?: AbortSignal): Promise<InboundResponse>;
   searchOutbound(query: OutboundQuery, signal?: AbortSignal): Promise<OutboundResponse>;
   searchPlaces(text: string, signal?: AbortSignal): Promise<PlaceSuggestion[]>;
+}
+
+/** One route and day to price live (POST /api/live/lookup and /api/live/check). */
+export interface LiveTrip {
+  origin: string;
+  destination: string;
+  /** YYYY-MM-DD, the airport's local day. */
+  depart: string;
+  return: string | null;
+}
+
+export interface LiveOffer {
+  /** 1 adult, economy, EUR; the whole trip on round trips. */
+  price: number;
+  transfers: number;
+  airlines: string[];
+  duration_minutes: number | null;
+  departure_at: string | null;
+}
+
+export interface LiveQuote extends LiveTrip {
+  currency: string;
+  checked_at: string;
+  cheapest: LiveOffer | null;
+  nonstop: LiveOffer | null;
+  link: string | null;
+}
+
+export interface LiveResult {
+  trip: LiveTrip;
+  quote: LiveQuote | null;
+  source: 'fresh' | 'stored' | 'none';
+  error?: 'budget' | 'upstream';
+}
+
+export interface LiveStatus {
+  configured: boolean;
+  month?: string;
+  used?: number;
+  cap?: number;
+  remaining?: number;
+  max_per_check?: number;
+  fresh_hours?: number;
+}
+
+/** Live prices from the back end; absent with the in-browser mock. */
+export interface LiveSource {
+  status(signal?: AbortSignal): Promise<LiveStatus>;
+  /** Stored quotes only, free and open to anyone. */
+  lookup(trips: LiveTrip[], signal?: AbortSignal): Promise<LiveResult[]>;
+  /** Searches what isn't stored yet; needs the passphrase. */
+  check(trips: LiveTrip[], passphrase: string, signal?: AbortSignal): Promise<{ results: LiveResult[]; status: LiveStatus }>;
 }

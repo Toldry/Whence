@@ -1,4 +1,5 @@
-import { createService, loadConfig, referenceData } from './config.ts';
+import { createLiveService, createService, loadConfig, referenceData } from './config.ts';
+import { KvLiveStore } from './live/store.ts';
 import type { EnvVars } from './config.ts';
 import { KvCache } from './kv-cache.ts';
 import type { KvNamespaceLike } from './kv-cache.ts';
@@ -31,7 +32,11 @@ function appFor(env: WorkerEnv) {
   app = { service: createService(config, undefined, cache, {
     // A request cannot wait on a promise another request created (see KvCache).
     shareLoads: false,
-  }), options: { corsOrigins: config.corsOrigins } };
+  }), options: {
+    corsOrigins: config.corsOrigins,
+    // Without KV, quotes would vanish with the isolate, so live prices stay off.
+    live: kv ? createLiveService(config, new KvLiveStore({ kv, keepDays: config.live.keepDays })) : undefined,
+  } };
   return app;
 }
 

@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { pathToFileURL } from 'node:url';
-import { createService, loadConfig } from './config.ts';
+import { createLiveService, createService, loadConfig } from './config.ts';
 import { handleRequest } from './routes.ts';
 import type { RouteOptions } from './routes.ts';
 import type { InboundService } from './service.ts';
@@ -15,8 +15,11 @@ export function createApp(service: InboundService, options: RouteOptions): Serve
       if (typeof value === 'string') headers.set(name, value);
       else if (Array.isArray(value)) for (const item of value) headers.append(name, item);
     }
+    const hasBody = incoming.method === 'POST';
+    const chunks: Buffer[] = [];
+    if (hasBody) for await (const chunk of incoming) chunks.push(chunk as Buffer);
     const request = new Request(new URL(incoming.url ?? '/', `http://${incoming.headers.host ?? 'localhost'}`), {
-      method: incoming.method, headers,
+      method: incoming.method, headers, ...(hasBody ? { body: Buffer.concat(chunks) } : {}),
     });
     const response = await handleRequest(request, service, options);
     outgoing.writeHead(response.status, Object.fromEntries(response.headers));
@@ -28,7 +31,7 @@ export function createApp(service: InboundService, options: RouteOptions): Serve
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const config = loadConfig(process.env);
   const service = createService(config);
-  createApp(service, { corsOrigins: config.corsOrigins }).listen(config.port, () => {
+  createApp(service, { corsOrigins: config.corsOrigins, live: createLiveService(config) }).listen(config.port, () => {
     console.log(`Whence back end on http://localhost:${config.port} (provider: ${config.provider})`);
   });
 }

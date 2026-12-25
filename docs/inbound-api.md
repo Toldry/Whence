@@ -124,6 +124,25 @@ Destination autocomplete, at most 10 results, best first:
 `[{ "iata", "name", "city", "country", "country_code", "lat", "lon", "type": "airport" | "city" }]`.
 Fewer than 2 characters returns `[]`.
 
+## Live prices (`/api/live/*`)
+
+Google Flights prices through SerpApi, one search per trip, on request. Every quote is kept
+(Workers KV, 7 days by default), so a search is paid for once and reused by anyone after.
+A trip is `{ "origin": "GUA", "destination": "JFK", "depart": "2026-12-31", "return": null }`
+(local days; `return` null for one way). Prices are EUR, 1 adult, economy.
+
+| Route | Body | What it does |
+|---|---|---|
+| `GET /api/live/status` | | `{ configured, month, used, cap, remaining, max_per_check, fresh_hours }`; `{ configured: false }` when off |
+| `POST /api/live/lookup` | `{ trips: [...] }` (≤ 60) | Stored quotes only. Free, no passphrase |
+| `POST /api/live/check` | `{ trips: [...] }` (≤ `max_per_check`) | Searches trips with no quote younger than `fresh_hours`; needs header `X-Whence-Live-Key` |
+
+Each result is `{ trip, quote, source, error? }`: `source` is `fresh` (searched now), `stored` or
+`none`; `error` is `budget` (monthly cap reached) or `upstream` (the search failed). A `quote` is
+`{ ...trip, currency, checked_at, cheapest, nonstop, link }`, where `cheapest` and `nonstop` are
+`{ price, transfers, airlines, duration_minutes, departure_at }` or null. `check` also returns the
+new `status`. Its errors: `bad_passphrase` (401), `live_unconfigured` (503), `invalid_params` (400).
+
 ## `GET /api/health`
 
 `{ "ok": true, "provider": "mock" }`

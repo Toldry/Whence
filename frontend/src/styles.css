@@ -642,3 +642,30 @@ a.primary-button:hover { color: #fff; filter: brightness(.95); }
   .suggestion-skeleton, .suggestion-skeleton .skeleton-bar,
   .suggestion-skeleton .skeleton-dot { animation: none; }
 }
+
+/* Live prices: the one-shot bolt chip in the trip row, and live prices on rows and cards */
+.live-control { display: flex; align-items: center; gap: 10px; margin-left: 6px; padding-left: 12px; border-left: 1px solid var(--line-2); min-width: 0; }
+.live-chip {
+  display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; border-radius: 999px;
+  border: 1px dashed var(--accent-line); background: #fff; color: var(--accent-strong); font-weight: 600; white-space: nowrap;
+}
+.live-chip:hover:not(:disabled) { background: var(--accent-faint); }
+.live-chip.is-armed {
+  border: 1px solid var(--accent); background: var(--accent); color: #fff;
+  box-shadow: 0 0 0 4px var(--accent-soft);
+}
+.live-chip.is-armed .icon { font-variation-settings: 'FILL' 1; }
+.live-chip-x { opacity: .8; margin-left: 2px; }
+.live-note { font-size: 12.5px; color: var(--ink-4); min-width: 0; }
+.live-note.is-armed { color: var(--accent-strong); }
+.live-note.is-error { color: var(--danger); }
+.live-note .link-button.faint { color: var(--ink-5); font-weight: 500; }
+.live-form { display: flex; flex-direction: column; gap: 8px; }
+.live-form .text-input { border: 1px solid var(--field-line); border-radius: 8px; padding: 8px 10px; }
+.price-pill.is-live { display: inline-flex; align-items: center; gap: 3px; }
+.age.is-live { color: var(--accent-strong); }
+.live-was { color: var(--ink-5); text-decoration: line-through; }
+@media (max-width: 720px) {
+  .live-control { margin-left: 0; padding-left: 0; border-left: 0; flex-wrap: wrap; }
+  .live-note.is-idle { display: none; }
+}
