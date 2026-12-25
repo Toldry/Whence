@@ -1,7 +1,8 @@
 import { useRef } from 'react';
-import { MOCK_AIRPORTS } from '../data/places';
+import { MOCK_AIRPORTS, type HomeCity } from '../data/places';
 import { formatAge, formatDuration, formatMoney, km } from '../lib/format';
 import type { SearchAnchor } from '../lib/anchor';
+import { liveTickets } from '../lib/liveLinks';
 import { STALE_ROW_HOURS, type BagChoice, type ResultRow } from '../lib/results';
 import type { Store } from '../state';
 import { ACCENT, TIERS } from '../theme';
@@ -114,7 +115,7 @@ function RouteCard({ row, focus, pinned, arrival, home, money, round, caption, b
   pinned: boolean;
   /** Where the flight lands: the search's destination, or the row's place on an outbound search. */
   arrival: { iata: string; city: string };
-  home: { name: string } | null;
+  home: HomeCity | null;
   money(v: number): string;
   round: boolean;
   caption: string;
@@ -128,8 +129,10 @@ function RouteCard({ row, focus, pinned, arrival, home, money, round, caption, b
   // Leg prices scaled like the fare (cabin and party).
   const legScale = row.fare.price > 0 ? row.ticket / row.fare.price : 1;
   const bagged = row.bagCost > 0 || row.bagsUnpriced.length > 0;
-  const estimatedHeight = (home ? 300 : 225) + 30 + (bagged ? 30 : 0) + (row.nonstopAlternative ? 20 : 0) + (pinned ? 50 : 0)
-    + (legs.length ? 150 + (pinned ? 50 : 0) : 0);
+  // One button per separate ticket, the flight from home included.
+  const tickets = liveTickets(row, home, arrival.iata);
+  const estimatedHeight = (home ? 300 : 225) + 30 + (bagged ? 30 : 0) + (row.nonstopAlternative ? 20 : 0)
+    + (pinned ? 50 * tickets.length : 0) + (legs.length ? 150 : 0);
   const clampX = (x: number) => Math.max(HALF_CARD, Math.min(focus.w - HALF_CARD, x));
   let top: number | null = focus.y - 22 - estimatedHeight;
   let left = clampX(focus.x);
@@ -195,13 +198,15 @@ function RouteCard({ row, focus, pinned, arrival, home, money, round, caption, b
         <Icon name={stale ? 'warning' : 'history'} size={15} />
         {row.ageHours === null ? 'Price age unknown' : `Price found ${formatAge(row.ageHours)}`}{stale ? ' · may have changed' : ''}
       </div>
-      {pinned && legs.length > 0 && legs.map((leg, index) => (
-        <a key={index} className="primary-button wide" href={leg.link} target="_blank" rel="noopener noreferrer">
-          Check ticket {index + 1}: {leg.origin} → {leg.destination}<Icon name="open_in_new" size={17} />
+      {pinned && tickets.length > 1 && tickets.map((ticket, index) => (
+        <a key={index} className="primary-button wide" href={ticket.link} target="_blank" rel="noopener noreferrer"
+          title={ticket.fromHome ? `Live prices for the flight from ${home?.name}, there and back on the same days` : undefined}>
+          Check ticket {index + 1}: {ticket.fromHome && home ? home.name : ticket.origin} → {ticket.destination}
+          <Icon name="open_in_new" size={17} />
         </a>
       ))}
-      {pinned && !legs.length && (
-        <a className="primary-button wide" href={row.fare.link} target="_blank" rel="noopener noreferrer">
+      {pinned && tickets.length === 1 && (
+        <a className="primary-button wide" href={tickets[0].link} target="_blank" rel="noopener noreferrer">
           Check live price<Icon name="open_in_new" size={17} />
         </a>
       )}

@@ -17,7 +17,7 @@ export interface Destination {
 
 export interface HomeCity {
   name: string;
-  /** City code when picked from search; lets the ground estimate spot island homes. */
+  /** City code: lets the ground estimate spot island homes and the live price check search a flight from home. */
   iata?: string;
   country: string;
   lat: number;
@@ -89,21 +89,24 @@ export const DESTINATIONS: Destination[] = [
 ];
 export const DESTINATION_BY_IATA = Object.fromEntries(DESTINATIONS.map(d => [d.iata, d]));
 
-const home = (name: string, country: string, lat: number, lon: number): HomeCity => ({ name, country, lat, lon });
+/** A preset home with its city code, so a short flight from it can be searched live. */
+const home = (name: string, iata: string, country: string, lat: number, lon: number): HomeCity => ({
+  name, iata, country, lat, lon,
+});
 export const HOMES: HomeCity[] = [
-  home('Amsterdam', 'Netherlands', 52.37, 4.895), home('Barcelona', 'Spain', 41.387, 2.17),
-  home('Basel', 'Switzerland', 47.56, 7.59), home('Berlin', 'Germany', 52.52, 13.405),
-  home('Bordeaux', 'France', 44.838, -0.579), home('Bristol', 'United Kingdom', 51.455, -2.588),
-  home('Brussels', 'Belgium', 50.85, 4.352), home('Cologne', 'Germany', 50.938, 6.96),
-  home('Dublin', 'Ireland', 53.35, -6.26), home('Frankfurt', 'Germany', 50.11, 8.682),
-  home('Hamburg', 'Germany', 53.551, 9.994), home('London', 'United Kingdom', 51.507, -0.128),
-  home('Lyon', 'France', 45.764, 4.836), home('Madrid', 'Spain', 40.417, -3.704),
-  home('Manchester', 'United Kingdom', 53.481, -2.243), home('Marseille', 'France', 43.296, 5.37),
-  home('Milan', 'Italy', 45.464, 9.19), home('Munich', 'Germany', 48.137, 11.576),
-  home('Paris', 'France', 48.857, 2.352), home('Prague', 'Czechia', 50.075, 14.438),
-  home('Rotterdam', 'Netherlands', 51.924, 4.478), home('Seville', 'Spain', 37.389, -5.984),
-  home('Strasbourg', 'France', 48.573, 7.752), home('Toulouse', 'France', 43.605, 1.444),
-  home('Turin', 'Italy', 45.07, 7.687), home('Valencia', 'Spain', 39.47, -0.376),
-  home('Vienna', 'Austria', 48.208, 16.373), home('Zurich', 'Switzerland', 47.377, 8.54),
+  home('Amsterdam', 'AMS', 'Netherlands', 52.37, 4.895), home('Barcelona', 'BCN', 'Spain', 41.387, 2.17),
+  home('Basel', 'BSL', 'Switzerland', 47.56, 7.59), home('Berlin', 'BER', 'Germany', 52.52, 13.405),
+  home('Bordeaux', 'BOD', 'France', 44.838, -0.579), home('Bristol', 'BRS', 'United Kingdom', 51.455, -2.588),
+  home('Brussels', 'BRU', 'Belgium', 50.85, 4.352), home('Cologne', 'CGN', 'Germany', 50.938, 6.96),
+  home('Dublin', 'DUB', 'Ireland', 53.35, -6.26), home('Frankfurt', 'FRA', 'Germany', 50.11, 8.682),
+  home('Hamburg', 'HAM', 'Germany', 53.551, 9.994), home('London', 'LON', 'United Kingdom', 51.507, -0.128),
+  home('Lyon', 'LYS', 'France', 45.764, 4.836), home('Madrid', 'MAD', 'Spain', 40.417, -3.704),
+  home('Manchester', 'MAN', 'United Kingdom', 53.481, -2.243), home('Marseille', 'MRS', 'France', 43.296, 5.37),
+  home('Milan', 'MIL', 'Italy', 45.464, 9.19), home('Munich', 'MUC', 'Germany', 48.137, 11.576),
+  home('Paris', 'PAR', 'France', 48.857, 2.352), home('Prague', 'PRG', 'Czechia', 50.075, 14.438),
+  home('Rotterdam', 'RTM', 'Netherlands', 51.924, 4.478), home('Seville', 'SVQ', 'Spain', 37.389, -5.984),
+  home('Strasbourg', 'SXB', 'France', 48.573, 7.752), home('Toulouse', 'TLS', 'France', 43.605, 1.444),
+  home('Turin', 'TRN', 'Italy', 45.07, 7.687), home('Valencia', 'VLC', 'Spain', 39.47, -0.376),
+  home('Vienna', 'VIE', 'Austria', 48.208, 16.373), home('Zurich', 'ZRH', 'Switzerland', 47.377, 8.54),
 ];
 export const HOME_BY_NAME = Object.fromEntries(HOMES.map(h => [h.name, h]));
