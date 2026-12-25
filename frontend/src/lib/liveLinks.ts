@@ -21,14 +21,30 @@ const KEPT_PARAMS = ['marker'];
  * Every ticket the trip needs, in travel order: the flight from home when the way to the
  * airport is a flight, then the fare's own ticket or its self-transfer legs.
  */
-export function liveTickets(row: ResultRow, home: HomeCity | null, arrivalIata = row.fare.destination): LiveTicket[] {
+export function liveTickets(
+  row: ResultRow, home: HomeCity | null, arrivalIata = row.fare.destination, currency?: string,
+): LiveTicket[] {
   const fareTickets: LiveTicket[] = row.via && row.fare.self_transfer?.legs.length
     ? row.fare.self_transfer.legs.map(leg => ({
       origin: leg.origin, destination: leg.destination, link: leg.link, fromHome: false,
     }))
     : [{ origin: row.departure.iata, destination: arrivalIata, link: row.fare.link, fromHome: false }];
   const feeder = home && row.ground?.mode === 'flight' ? feederTicket(home, row.departure.iata, row.fare) : null;
-  return feeder ? [feeder, ...fareTickets] : fareTickets;
+  const tickets = feeder ? [feeder, ...fareTickets] : fareTickets;
+  return currency ? tickets.map(ticket => ({ ...ticket, link: withCurrency(ticket.link, currency) })) : tickets;
+}
+
+/** Opens an Aviasales link in the currency Whence shows ("?currency=eur"); other links are left alone. */
+export function withCurrency(link: string, currency: string): string {
+  let url: URL;
+  try {
+    url = new URL(link);
+  } catch {
+    return link;
+  }
+  if (!/(^|\.)aviasales\.[a-z.]+$/.test(url.hostname)) return link;
+  url.searchParams.set('currency', currency.toLowerCase());
+  return url.toString();
 }
 
 /**

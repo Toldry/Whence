@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Fare } from '../src/api/types';
 import { HOME_BY_NAME, MOCK_AIRPORTS } from '../src/data/places';
 import { estimateGround } from '../src/data/geo';
-import { feederTicket, liveTickets } from '../src/lib/liveLinks';
+import { feederTicket, liveTickets, withCurrency } from '../src/lib/liveLinks';
 import type { ResultRow } from '../src/lib/results';
 
 const airport = (iata: string) => MOCK_AIRPORTS.find(a => a.iata === iata)!;
@@ -52,5 +52,20 @@ describe('liveTickets', () => {
     ];
     const selfTransfer = { ...row('JFK'), via: airport('DUB'), fare: fare({ self_transfer: { via: 'DUB', layover_minutes: 120, legs } }) };
     expect(liveTickets(selfTransfer, HOME_BY_NAME.Lyon).map(t => (t.fromHome ? 'home' : t.link))).toEqual(['home', 'a', 'b']);
+  });
+});
+
+describe('withCurrency', () => {
+  it('adds the selected currency to Aviasales links only', () => {
+    expect(withCurrency('https://www.aviasales.com/search/LYS1203JFK1?marker=1', 'EUR'))
+      .toBe('https://www.aviasales.com/search/LYS1203JFK1?marker=1&currency=eur');
+    expect(withCurrency('https://www.aviasales.com/search/LYS1203JFK1?currency=usd', 'GBP'))
+      .toBe('https://www.aviasales.com/search/LYS1203JFK1?currency=gbp');
+    expect(withCurrency('https://example.test/x', 'EUR')).toBe('https://example.test/x');
+  });
+
+  it('is applied to every ticket button', () => {
+    const tickets = liveTickets(row('JFK'), HOME_BY_NAME.Lyon, 'LIS', 'USD');
+    expect(tickets.every(t => t.link.endsWith('currency=usd'))).toBe(true);
   });
 });
