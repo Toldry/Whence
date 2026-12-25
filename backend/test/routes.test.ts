@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createService, loadConfig } from '../src/config.ts';
+import { createService, loadConfig, referenceData } from '../src/config.ts';
 import { handleRequest } from '../src/routes.ts';
 
 const service = createService(loadConfig({}));
@@ -38,4 +38,14 @@ test('CORS_ORIGINS is a comma-separated list', () => {
 test('bundled reference data describes airports and finds places', async () => {
   const places = await service.searchPlaces('lisb', 5);
   assert.ok(places.some((place) => place.iata === 'LIS'));
+});
+
+test('bundled reference data finds airports near a city, skipping airfields without flights', async () => {
+  const airports = referenceData().airportsNear(45.764, 4.836, 150, 12);
+  const codes = airports.map((airport) => airport.iata);
+  assert.deepEqual(codes.slice(0, 3), ['LYS', 'EBU', 'GNB']);
+  assert.ok(codes.includes('GVA'));
+  // Bron is an airfield in Lyon with no airline flights.
+  assert.ok(!codes.includes('LYN'));
+  assert.ok(airports.every((airport, i) => i === 0 || airports[i - 1].km <= airport.km));
 });

@@ -107,6 +107,13 @@ Destination autocomplete, at most 10 results, best first:
 `[{ "iata", "name", "city", "country", "country_code", "lat", "lon", "type": "airport" | "city" }]`.
 Fewer than 2 characters returns `[]`.
 
+## `GET /api/airports/near?lat=45.76&lon=4.84&radius_km=150`
+
+Airports with airline flights within `radius_km` (default 150, at most 500) of a point, nearest
+first, at most 12: the same fields as `/api/places` without `type`, plus `km`, the straight-line
+distance. The client uses it to offer airports near a home city for an outbound search. `lat` and
+`lon` are required; a bad value returns `400 invalid_params`.
+
 ## `GET /api/health`
 
 `{ "ok": true, "provider": "mock" }`

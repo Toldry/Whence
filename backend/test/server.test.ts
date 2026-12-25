@@ -13,6 +13,7 @@ const failingProvider: FareProvider = {
   searchInbound: async () => { throw new UpstreamError('down'); },
   searchOutbound: async () => { throw new UpstreamError('down'); },
   searchPlaces: async () => [],
+  nearbyAirports: async () => [],
 };
 const failingServer = createApp(createService(loadConfig({}), failingProvider), { corsOrigins: ['*'] });
 let failingUrl = '';
@@ -80,6 +81,21 @@ test('an upstream failure gives 502 upstream_unavailable', async () => {
   const response = await fetch(`${failingUrl}/api/inbound?destination=LIS&month=2027-03`);
   assert.equal(response.status, 502);
   assert.equal((await response.json()).error.code, 'upstream_unavailable');
+});
+
+test('GET /api/airports/near lists airports nearest first', async () => {
+  const response = await fetch(`${baseUrl}/api/airports/near?lat=45.764&lon=4.836&radius_km=150`);
+  assert.equal(response.status, 200);
+  const airports = await response.json();
+  assert.deepEqual(airports.map((airport: { iata: string }) => airport.iata), ['LYS', 'GVA']);
+  assert.equal(airports[0].km, 20);
+  assert.equal(airports[0].city, 'Lyon');
+});
+
+test('GET /api/airports/near needs a point', async () => {
+  const response = await fetch(`${baseUrl}/api/airports/near?lat=45&radius_km=100`);
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).error.code, 'invalid_params');
 });
 
 test('GET /api/places finds destinations', async () => {

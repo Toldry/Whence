@@ -87,6 +87,12 @@ export interface Place extends AirportInfo {
   type: 'airport' | 'city';
 }
 
+/** An airport with scheduled flights near a point, from GET /api/airports/near. */
+export interface NearbyAirport extends AirportInfo {
+  /** Straight-line distance from the point asked about. */
+  km: number;
+}
+
 export interface InboundResult {
   destination: string;
   currency: string;
@@ -128,6 +134,8 @@ export interface FareProvider {
    */
   searchOutbound(query: OutboundQuery, signal?: AbortSignal): Promise<OutboundResult>;
   searchPlaces(term: string, limit: number): Promise<Place[]>;
+  /** Airports with scheduled flights within radiusKm of a point, nearest first. */
+  nearbyAirports(lat: number, lon: number, radiusKm: number, limit: number): Promise<NearbyAirport[]>;
 }
 
 /** The upstream fare source failed; maps to 502 upstream_unavailable. */

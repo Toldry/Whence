@@ -1,9 +1,12 @@
 import type { FareCache } from './cache.ts';
 import { fitsTripShape, outboundCacheKey, queryCacheKey } from './query.ts';
 import type {
-  AirportInfo, Fare, FareProvider, InboundQuery, InboundResponse, InboundResult, OutboundQuery, OutboundResponse,
-  OutboundResult, Place, ResponseMeta, SearchResult, TripQuery,
+  AirportInfo, Fare, FareProvider, InboundQuery, InboundResponse, InboundResult, NearbyAirport, OutboundQuery,
+  OutboundResponse, OutboundResult, Place, ResponseMeta, SearchResult, TripQuery,
 } from './types.ts';
+
+/** The widest circle GET /api/airports/near searches. */
+export const MAX_NEARBY_KM = 500;
 
 export interface InboundServiceOptions {
   /** Holds both directions; their cache keys never collide (see outboundCacheKey). */
@@ -50,6 +53,11 @@ export class InboundService {
     const load = () => this.provider.searchPlaces(normalized, limit);
     if (!this.options.placesCache) return load();
     return (await this.options.placesCache.getOrLoad(`${normalized}|${limit}`, load)).value;
+  }
+
+  /** Airports to fly from near a home city; the reference data only changes with a deploy. */
+  async nearbyAirports(lat: number, lon: number, radiusKm: number, limit = 12): Promise<NearbyAirport[]> {
+    return this.provider.nearbyAirports(lat, lon, Math.min(Math.max(radiusKm, 0), MAX_NEARBY_KM), limit);
   }
 
   private today(): string { return this.now().toISOString().slice(0, 10); }
