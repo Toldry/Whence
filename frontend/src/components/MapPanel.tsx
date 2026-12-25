@@ -101,7 +101,7 @@ export function MapPanel({ store, anchor, rows, status, legend, priceCaption }: 
         <RouteCard
           row={cardRow} focus={focus} pinned={cardId === selectedId && (!hoverId || hoverId === selectedId)}
           arrival={outbound ? cardRow.airport : { iata: anchor.iata, city: anchor.name }}
-          home={home} money={money} round={s.trip === 'round'} caption={priceCaption}
+          home={home} money={money} currency={s.currency} round={s.trip === 'round'} caption={priceCaption}
           bags={{ cabin: s.bagCabin, checked: s.bagChecked }}
           cabin={s.cabin} travellers={{ adults: s.adults, children: s.children, infants: s.infants }}
           onClose={() => set({ selectedId: null })}
@@ -111,7 +111,7 @@ export function MapPanel({ store, anchor, rows, status, legend, priceCaption }: 
   );
 }
 
-function RouteCard({ row, focus, pinned, arrival, home, money, round, caption, bags, cabin, travellers, onClose }: {
+function RouteCard({ row, focus, pinned, arrival, home, money, currency, round, caption, bags, cabin, travellers, onClose }: {
   row: ResultRow;
   bags: BagChoice;
   cabin: string;
@@ -122,6 +122,8 @@ function RouteCard({ row, focus, pinned, arrival, home, money, round, caption, b
   arrival: { iata: string; city: string };
   home: HomeCity | null;
   money(v: number): string;
+  /** Selected currency code, passed on to the live price links. */
+  currency: string;
   round: boolean;
   caption: string;
   onClose(): void;
@@ -137,7 +139,7 @@ function RouteCard({ row, focus, pinned, arrival, home, money, round, caption, b
   // The journey is listed leg by leg when it has more than one price in it.
   const itemised = tripParts.length > 1 || bagLines > 0;
   // One button per separate ticket, the flight from home included.
-  const tickets = liveTickets(row, home, arrival.iata);
+  const tickets = liveTickets(row, home, arrival.iata, currency);
   const estimatedHeight = 225 + 30 + (itemised ? 60 + 45 * tripParts.length + 26 * bagLines : 0)
     + (row.nonstopAlternative ? 20 : 0) + (pinned ? 50 * tickets.length : 0) + (legs.length ? (itemised ? 90 : 150) : 0);
   const clampX = (x: number) => Math.max(HALF_CARD, Math.min(focus.w - HALF_CARD, x));
