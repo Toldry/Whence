@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
-import type { HomeCity } from '../data/places';
+import { fareSource } from '../api';
+import { HOMES, type HomeCity } from '../data/places';
 import { formatMoney } from '../lib/format';
-import { homeKey, useCitySearch } from '../lib/useCitySearch';
 import type { Store } from '../state';
 import { Dropdown, Icon, OptionList } from './ui';
 
@@ -103,8 +103,7 @@ export function FilterBar({ store, ranges }: { store: Store; ranges: FilterRange
       </button>
       <GroundInfo store={store} />
 
-      {/* An outbound search sets home in its From field. */}
-      {s.includeGround && s.direction === 'inbound' && <HomePicker store={store} />}
+      {s.includeGround && <HomePicker store={store} />}
     </div>
   );
 }
@@ -149,11 +148,36 @@ function BagPicker({ store }: { store: Store }) {
   );
 }
 
+/** Same city twice (a preset and a search hit, or a city and its airport) shows once. */
+const homeKey = (h: HomeCity) => `${h.name}|${h.country}`.toLowerCase();
+
 function HomePicker({ store }: { store: Store }) {
   const { state: s, set, togglePopover } = store;
   const open = s.popover === 'home';
   const [query, setQuery] = useState('');
-  const { homes, searching, needle } = useCitySearch(query, open, s.home);
+  const [found, setFound] = useState<HomeCity[]>([]);
+  const [searching, setSearching] = useState(false);
+  const needle = query.trim().toLowerCase();
+
+  // Any city the back end knows (every city with an airport), looked up as you type.
+  useEffect(() => {
+    if (!open || needle.length < 2) { setFound([]); setSearching(false); return; }
+    const controller = new AbortController();
+    setSearching(true);
+    const timer = setTimeout(() => {
+      fareSource.searchPlaces(needle, controller.signal)
+        .then(list => setFound(list.map(p => ({ name: p.city, iata: p.iata, country: p.country, lat: p.lat, lon: p.lon }))))
+        .catch(() => { if (!controller.signal.aborted) setFound([]); })
+        .finally(() => { if (!controller.signal.aborted) setSearching(false); });
+    }, 150);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [needle, open]);
+
+  const presets = HOMES.filter(h => !needle || h.name.toLowerCase().includes(needle));
+  const seen = new Set<string>();
+  const homes = [...(needle ? [] : [s.home]), ...presets, ...found]
+    .filter(h => !seen.has(homeKey(h)) && seen.add(homeKey(h)))
+    .slice(0, 40);
   const pick = (home: HomeCity) => { set({ home, popover: null }); setQuery(''); };
   const isCurrent = (h: HomeCity) => homeKey(h) === homeKey(s.home);
 

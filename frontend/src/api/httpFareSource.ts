@@ -1,6 +1,5 @@
 import type {
-  FareSource, InboundQuery, InboundResponse, NearbyAirport, OutboundQuery, OutboundResponse, PlaceSuggestion,
-  TripQuery,
+  FareSource, InboundQuery, InboundResponse, OutboundQuery, OutboundResponse, PlaceSuggestion, TripQuery,
 } from './types';
 
 /** Calls GET {baseUrl}/api/inbound and /api/outbound as described in the API contract. */
@@ -19,10 +18,6 @@ export function createHttpFareSource(baseUrl: string): FareSource {
     },
     searchPlaces(text: string, signal?: AbortSignal): Promise<PlaceSuggestion[]> {
       return getJson<PlaceSuggestion[]>(`${root}/api/places?${new URLSearchParams({ q: text })}`, signal);
-    },
-    nearbyAirports(lat: number, lon: number, radiusKm: number, signal?: AbortSignal): Promise<NearbyAirport[]> {
-      const params = new URLSearchParams({ lat: String(lat), lon: String(lon), radius_km: String(radiusKm) });
-      return getJson<NearbyAirport[]>(`${root}/api/airports/near?${params}`, signal);
     },
   };
 }

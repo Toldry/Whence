@@ -119,7 +119,7 @@ export interface InboundResponse {
 /** GET /api/outbound: InboundResponse with `origin` in place of `destination`. */
 export type OutboundResponse = Omit<InboundResponse, 'destination'> & { origin: string };
 
-/** A destination suggestion from GET /api/places. */
+/** A place suggestion from GET /api/places, for either end of a search. */
 export interface PlaceSuggestion {
   iata: string;
   name: string;
@@ -131,16 +131,8 @@ export interface PlaceSuggestion {
   type?: string;
 }
 
-/** An airport with flights near a point, from GET /api/airports/near. */
-export interface NearbyAirport extends AirportInfo {
-  /** Straight-line distance from the point asked about. */
-  km: number;
-}
-
 export interface FareSource {
   searchInbound(query: InboundQuery, signal?: AbortSignal): Promise<InboundResponse>;
   searchOutbound(query: OutboundQuery, signal?: AbortSignal): Promise<OutboundResponse>;
   searchPlaces(text: string, signal?: AbortSignal): Promise<PlaceSuggestion[]>;
-  /** Airports with flights within radiusKm of a point, nearest first. */
-  nearbyAirports(lat: number, lon: number, radiusKm: number, signal?: AbortSignal): Promise<NearbyAirport[]>;
 }

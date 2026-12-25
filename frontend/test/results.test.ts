@@ -156,6 +156,7 @@ describe('outbound rows', () => {
   };
   const out = (over: Partial<ResultContext> = {}) => ctx({ direction: 'outbound', response: outbound, destination: null, ...over });
 
+  // A city code can stand for several airports, so the answer may leave from more than one.
   it('makes one row per destination with its cheapest flight from any airport', () => {
     const rows = computeRows(out(), noFilters);
     expect(rows.map(r => r.airport.iata).sort()).toEqual(['LON', 'OPO']);
@@ -164,7 +165,7 @@ describe('outbound rows', () => {
     expect(london.km).toBeGreaterThan(700);
   });
 
-  it('skips a hop between two of the departure airports', () => {
+  it('skips a hop between two airports of the origin', () => {
     expect(computeRows(out(), noFilters).some(r => r.airport.iata === 'GVA')).toBe(false);
   });
 

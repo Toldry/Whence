@@ -1,16 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { usingMockData, type NearbyAirport, type TripQuery } from './api';
+import { usingMockData, type TripQuery } from './api';
 import { countryCodeOf } from './data/regions';
-import { DESTINATION_BY_IATA } from './data/places';
+import { distanceKm } from './data/geo';
+import { DESTINATION_BY_IATA, MOCK_AIRPORTS, type Destination, type HomeCity } from './data/places';
 import { CURRENCY_NAMES, CURRENCY_RATES, currencySymbol, formatAge, formatMoney, formatMonth } from './lib/format';
 import type { SearchAnchor } from './lib/anchor';
 import {
   assignTiers, computeRows, fareOptions, SORTERS, tierForBin,
   STALE_LIST_HOURS, type Direction, type FareSet, type ResultContext, type ResultFilters,
 } from './lib/results';
-import {
-  airportsInReach, departureAirports, useFareSearch, useNearbyAirports, type FareSearch,
-} from './lib/useFareSearch';
+import { useFareSearch, type FareSearch } from './lib/useFareSearch';
 import { departWindow, END_OF_SPAN, initialState, searchMonths, scopeFromState, upcomingMonths, type AppState, type PopoverKey, type StatePatch, type Store } from './state';
 import { TIERS } from './theme';
 import { FilterBar, type FilterRanges } from './components/FilterBar';
@@ -75,41 +74,28 @@ export function App() {
     ...(departDays ? { departFrom: departDays.from, departTo: departDays.to } : {}),
   };
 
-  // An outbound search leaves from the airports around home.
-  const nearby = useNearbyAirports(outbound ? s.home : null);
-  const departures = useMemo(() => {
-    // Without an airport list, a home picked from search still has its own code to fly from.
-    if (!nearby.loading && !nearby.airports.length && s.home.iata) {
-      const { name, country, lat, lon, iata } = s.home;
-      return [{ iata, name, city: name, country, lat, lon, km: 0 } satisfies NearbyAirport];
-    }
-    return departureAirports(nearby.airports, s.airportsKm, s.airportsOff);
-  }, [nearby.airports, nearby.loading, s.home, s.airportsKm, s.airportsOff]);
-
-  const fareSearch: FareSearch | null = outbound
-    ? (departures.length ? { direction: 'outbound', origins: departures.map(a => a.iata), trip } : null)
-    : s.destination ? { direction: 'inbound', query: { ...trip, destination: s.destination.iata } } : null;
+  // The fixed end: the destination, or after a swap the origin.
+  const fixed = outbound ? s.origin : s.destination;
+  const fareSearch: FareSearch | null = !fixed ? null : outbound
+    ? { direction: 'outbound', query: { ...trip, origin: fixed.iata } }
+    : { direction: 'inbound', query: { ...trip, destination: fixed.iata } };
   const search = useFareSearch(fareSearch);
-  const loading = search.loading || (outbound && nearby.loading);
-
-  const anchor: SearchAnchor | null = outbound
-    ? { direction: 'outbound', name: s.home.name, iata: null, lat: s.home.lat, lon: s.home.lon, departures }
-    : s.destination ? {
-      direction: 'inbound', name: s.destination.city, iata: s.destination.iata,
-      lat: s.destination.lat, lon: s.destination.lon, departures: [],
-    } : null;
+  const loading = search.loading;
+  const anchor: SearchAnchor | null = fixed
+    ? { direction: s.direction, name: fixed.city, iata: fixed.iata, lat: fixed.lat, lon: fixed.lon }
+    : null;
 
   // A new search clears the selection.
   useEffect(() => {
     if (loading) set({ selectedId: null, hoverId: null, focusPoint: null });
   }, [loading, set]);
 
-  // Without a search (an outbound one with every airport left out) an old answer must not linger.
+  // Without a search (the fixed side cleared) an old answer must not linger.
   const response = loading || !fareSearch ? null : search.response;
   const context: ResultContext = useMemo(() => ({
     direction: s.direction,
     response,
-    destination: s.destination,
+    destination: outbound ? null : s.destination,
     trip: s.trip,
     cabin: s.cabin,
     travellers: { adults: s.adults, children: s.children, infants: s.infants },
@@ -130,12 +116,11 @@ export function App() {
   const binStarts = assignTiers(rows);
   const totalFares = context.response?.fares.length ?? 0;
 
-  const status: ListStatus = !anchor ? { kind: 'no-destination' }
+  const status: ListStatus = !anchor ? { kind: outbound ? 'no-origin' : 'no-destination' }
     : loading ? { kind: 'loading' }
-      : outbound && !departures.length ? noOriginStatus(s, set, nearby.airports)
-        : search.error ? { kind: 'error' }
-          : rows.length ? { kind: 'rows' }
-            : emptyStatus(s, set, totalFares === 0, context, filters, anchor, airportsInReach(nearby.airports, 1e9));
+      : search.error ? { kind: 'error' }
+        : rows.length ? { kind: 'rows' }
+          : emptyStatus(s, set, totalFares === 0, context, filters, anchor);
 
   const money = (v: number) => formatMoney(v, s.currency);
   const pax = s.adults + s.children + s.infants;
@@ -155,13 +140,15 @@ export function App() {
     color: TIERS[tierForBin(i, binStarts.length)].bd, label: money(v) + (i ? '+' : ''),
   }));
   const airportCounts = useMemo(
-    () => countPlacesByCountry(context.response, s.direction, s.destination?.iata),
-    [context.response, s.direction, s.destination?.iata],
+    () => countPlacesByCountry(context.response, s.direction, fixed?.iata),
+    [context.response, s.direction, fixed?.iata],
   );
   const scopeMatchCount = status.kind === 'rows' || status.kind === 'empty' ? rows.length : null;
-  const destinationPicks = ['LIS', 'OPO', 'BCN', 'FCO', 'KEF'].map(iata => DESTINATION_BY_IATA[iata]).map(d => ({
-    label: `${d.city} (${d.iata})`, pick: () => set({ destination: d }),
-  }));
+  const placePicks = outbound
+    ? airportsNear(s.home).map(d => ({ label: `${d.city} (${d.iata})`, pick: () => set({ origin: d }) }))
+    : ['LIS', 'OPO', 'BCN', 'FCO', 'KEF'].map(iata => DESTINATION_BY_IATA[iata]).map(d => ({
+      label: `${d.city} (${d.iata})`, pick: () => set({ destination: d }),
+    }));
 
   return (
     <div className={`app view-${s.mobileView}`}>
@@ -188,8 +175,7 @@ export function App() {
       </header>
 
       <div className="search-area">
-        <SearchPanel store={store} airportCounts={airportCounts} matchCount={scopeMatchCount}
-          nearby={nearby} departures={departures} />
+        <SearchPanel store={store} airportCounts={airportCounts} matchCount={scopeMatchCount} />
       </div>
       <FilterBar store={store} ranges={ranges} />
 
@@ -197,7 +183,7 @@ export function App() {
         <ResultsList
           store={store} anchor={anchor} rows={rows} status={status} sortKey={sortKey} ageNote={ageNoteWithSource}
           showStaleBanner={status.kind === 'rows' && medianAge >= STALE_LIST_HOURS}
-          onRetry={search.retry} destinationPicks={destinationPicks} priceCaption={priceCaption}
+          onRetry={search.retry} placePicks={placePicks} priceCaption={priceCaption}
         />
         <MapPanel store={store} anchor={anchor} rows={rows} status={status} legend={legend} priceCaption={priceCaption} />
       </main>
@@ -211,24 +197,32 @@ export function App() {
         </button>
       </div>
 
-      {s.popover && (s.popover !== 'to' || outbound) && <div className="popover-scrim" onClick={store.closePopover} />}
+      {s.popover && s.popover !== 'place' && <div className="popover-scrim" onClick={store.closePopover} />}
     </div>
   );
+}
+
+/** Airports to suggest flying from: the ones closest to home, one per city. */
+function airportsNear(home: HomeCity, count = 5): Destination[] {
+  const seen = new Set<string>();
+  return [...MOCK_AIRPORTS]
+    .sort((a, b) => distanceKm(home, a) - distanceKm(home, b))
+    .filter(a => !seen.has(a.city) && seen.add(a.city))
+    .slice(0, count)
+    .map(({ iata, city, country, name, lat, lon }) => ({ iata, city, country, airport: name, lat, lon }));
 }
 
 /**
  * Places on the open side with at least one fare, per country code: origins of an inbound
  * search, destinations of an outbound one. Null until a search has answered.
  */
-function countPlacesByCountry(response: FareSet | null, direction: Direction, destination?: string): AirportCounts {
+function countPlacesByCountry(response: FareSet | null, direction: Direction, fixed?: string): AirportCounts {
   if (!response) return null;
   const outbound = direction === 'outbound';
-  const departures = new Set(response.fares.map(fare => fare.origin));
   const withFares = new Set(response.fares.map(fare => (outbound ? fare.destination : fare.origin)));
   const counts: Record<string, number> = {};
   for (const airport of Object.values(response.airports)) {
-    if (!withFares.has(airport.iata)) continue;
-    if (outbound ? departures.has(airport.iata) : airport.iata === destination) continue;
+    if (!withFares.has(airport.iata) || airport.iata === fixed) continue;
     const code = countryCodeOf(airport);
     if (code) counts[code] = (counts[code] ?? 0) + 1;
   }
@@ -252,27 +246,9 @@ function filterRanges(ctx: ResultContext, filters: ResultFilters): FilterRanges 
   return { priceMax, durationMax, airlineFrom };
 }
 
-/** An outbound search with no airport to leave from. */
-function noOriginStatus(s: AppState, set: Store['set'], nearby: NearbyAirport[]): ListStatus {
-  if (!nearby.length) {
-    return {
-      kind: 'no-origin', fix: null,
-      body: `We found no airports with flights near ${s.home.name}. Search for a bigger city nearby in the From field.`,
-    };
-  }
-  return {
-    kind: 'no-origin',
-    body: `Every airport near ${s.home.name} is unticked. Tick at least one in the From field.`,
-    fix: {
-      label: `Fly from ${nearby.length > 1 ? 'all nearby airports' : nearby[0].city}`, note: 'tick them again',
-      pick: () => set({ airportsOff: [] }),
-    },
-  };
-}
-
 function emptyStatus(
   s: AppState, set: Store['set'], noFaresAtAll: boolean, ctx: ResultContext, filters: ResultFilters,
-  anchor: SearchAnchor, nearby: NearbyAirport[],
+  anchor: SearchAnchor,
 ): ListStatus {
   const outbound = anchor.direction === 'outbound';
   const city = anchor.name;
@@ -313,15 +289,6 @@ function emptyStatus(
   suggestions.push({ label: `Try ${formatMonth(next)}`, note: 'next month', pick: () => set({ dateMode: 'flex', month: next, monthTo: '', departFrom: 1, departTo: END_OF_SPAN }) });
   if (s.trip === 'round' && (s.flexKind !== 'custom' || s.dateMode === 'exact')) {
     suggestions.push({ label: 'Any trip length', note: '1–31 days', pick: () => set({ dateMode: 'flex', flexKind: 'custom', length: 7 }) });
-  }
-  // Farther airports may have the fares the nearest ones lack.
-  const farther = outbound ? nearby.find(airport => airport.km > s.airportsKm) : undefined;
-  if (farther) {
-    const reach = Math.ceil(farther.km / 10) * 10;
-    suggestions.push({
-      label: `Also fly from ${farther.city}`, note: `airports within ${reach} km`,
-      pick: () => set({ airportsKm: reach }),
-    });
   }
   return {
     kind: 'empty', title: 'No flights found', suggestions,

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { formatAge, formatDay, formatDuration, formatMoney } from '../lib/format';
-import { departureLabel, type SearchAnchor } from '../lib/anchor';
+import type { SearchAnchor } from '../lib/anchor';
 import { STALE_ROW_HOURS, type ResultRow, type SortKey } from '../lib/results';
 import type { Store } from '../state';
 import { TIERS } from '../theme';
@@ -17,8 +17,7 @@ export const GROUND_MODE = {
 export interface EmptySuggestion { label: string; note: string; pick(): void }
 export type ListStatus =
   | { kind: 'no-destination' }
-  /** An outbound search with every nearby airport left out, or none found. */
-  | { kind: 'no-origin'; body: string; fix: EmptySuggestion | null }
+  | { kind: 'no-origin' }
   | { kind: 'loading' }
   | { kind: 'error' }
   | { kind: 'empty'; title: string; body: string; suggestions: EmptySuggestion[] }
@@ -33,7 +32,7 @@ export const SORT_LABELS: Record<SortKey, [string, string]> = {
 };
 
 export function ResultsList({
-  store, anchor, rows, status, sortKey, ageNote, showStaleBanner, onRetry, destinationPicks, priceCaption,
+  store, anchor, rows, status, sortKey, ageNote, showStaleBanner, onRetry, placePicks, priceCaption,
 }: {
   store: Store;
   anchor: SearchAnchor | null;
@@ -43,16 +42,14 @@ export function ResultsList({
   ageNote: string;
   showStaleBanner: boolean;
   onRetry(): void;
-  destinationPicks: { label: string; pick(): void }[];
+  /** Quick picks for the empty fixed side: destinations, or airports to fly from. */
+  placePicks: { label: string; pick(): void }[];
   priceCaption: string;
 }) {
   const { state: s, set, togglePopover } = store;
   const listRef = useRef<HTMLDivElement>(null);
   const money = (v: number) => formatMoney(v, s.currency);
   const hasHome = s.includeGround;
-  const outbound = anchor?.direction === 'outbound';
-  // Name the departure airport on each row once there is more than one to choose from.
-  const showDeparture = outbound && (anchor?.departures.length ?? 0) > 1;
   const bags = { cabin: s.bagCabin, checked: s.bagChecked };
 
   // When a marker is picked on the map, bring its row into view.
@@ -74,7 +71,7 @@ export function ResultsList({
 
   return (
     <aside className="sidebar">
-      {anchor && status.kind !== 'no-origin' && (
+      {anchor && (
         <div className="list-head">
           <div className="list-head-top">
             <h1 className="list-title">{listTitle(anchor, status, rows.length)}</h1>
@@ -127,9 +124,6 @@ export function ResultsList({
                       {row.via && <> in {row.via.city}</>}
                       {' · '}{formatDuration(row.durationMinutes)}
                       {row.fare.airlines.length > 0 && <> · {row.fare.airlines.join(', ')}</>}
-                      {showDeparture && anchor && (
-                        <> · <span className="row-departure">from {departureLabel(row.departure, anchor.departures)}</span></>
-                      )}
                     </div>
                     {row.via && (
                       <div className="self-transfer-note" title={SELF_TRANSFER_WARNING}>
@@ -192,7 +186,7 @@ export function ResultsList({
             <div className="state-title">Where do you want to go?</div>
             <div className="state-body">Pick a destination and we’ll show every airport you could fly from, with prices on the map.</div>
             <div className="chip-row wrap">
-              {destinationPicks.map(d => <button type="button" key={d.label} className="pill-button" onClick={d.pick}>{d.label}</button>)}
+              {placePicks.map(d => <button type="button" key={d.label} className="pill-button" onClick={d.pick}>{d.label}</button>)}
             </div>
           </div>
         )}
@@ -200,13 +194,11 @@ export function ResultsList({
         {status.kind === 'no-origin' && (
           <div className="state-panel">
             <Icon name="flight_takeoff" size={32} className="accent" />
-            <div className="state-title">Which airport will you fly from?</div>
-            <div className="state-body">{status.body}</div>
-            {status.fix && (
-              <button type="button" className="suggestion" onClick={status.fix.pick}>
-                <span>{status.fix.label}</span><span className="subtle">{status.fix.note}</span>
-              </button>
-            )}
+            <div className="state-title">Where are you flying from?</div>
+            <div className="state-body">Pick an airport or city and we’ll show everywhere you could fly to, with prices on the map.</div>
+            <div className="chip-row wrap">
+              {placePicks.map(d => <button type="button" key={d.label} className="pill-button" onClick={d.pick}>{d.label}</button>)}
+            </div>
           </div>
         )}
 
@@ -246,7 +238,7 @@ function listTitle(anchor: SearchAnchor, status: ListStatus, count: number): str
   if (anchor.direction === 'outbound') {
     if (status.kind === 'loading') return `Finding flights from ${anchor.name}…`;
     if (status.kind === 'error') return `Flights from ${anchor.name}`;
-    return `${count} ${count === 1 ? 'place' : 'places'} to go from ${anchor.name}`;
+    return `${count} ${count === 1 ? 'place' : 'places'} to fly to from ${anchor.name}`;
   }
   if (status.kind === 'loading') return `Finding flights to ${anchor.name}…`;
   if (status.kind === 'error') return `Flights to ${anchor.name}`;

@@ -25,24 +25,23 @@ describe('url state', () => {
     expect(roundTrip(state)).toEqual(state);
   });
 
-  it('writes an outbound search as its home, area and nearby airports', () => {
+  it('writes an outbound search as its origin and area', () => {
+    const origin = { iata: 'LYS', city: 'Lyon', country: 'France', airport: 'Saint-Exupéry', lat: 45.726, lon: 5.091 };
     const state: AppState = {
-      ...defaults, direction: 'outbound', home: HOME_BY_NAME.Paris,
+      ...defaults, direction: 'outbound', origin,
       toArea: { ...defaults.toArea, type: 'country', countries: ['PT', 'ES'] },
-      airportsKm: 60, airportsOff: ['BVA'],
     };
     const params = stateToParams(state, defaults);
     expect(params.get('dir')).toBe('outbound');
-    expect(params.get('home')).toBe('Paris');
+    expect(params.get('origin')).toBe('LYS');
+    expect(params.get('originCity')).toBe('Lyon');
     expect(params.get('areaType')).toBe('country');
     expect(params.get('areaCountries')).toBe('PT,ES');
-    expect(params.get('nearKm')).toBe('60');
-    expect(params.getAll('skip')).toEqual(['BVA']);
     // The inbound destination is kept but not written unless it changed.
     expect(params.has('to')).toBe(false);
     expect(roundTrip(state)).toEqual(state);
-    // The default home is still written, so the link names where the trip starts.
-    expect(stateToParams({ ...defaults, direction: 'outbound' }, defaults).get('home')).toBe('Lyon');
+    // A cleared origin is still written, so the link opens on an empty From field.
+    expect(stateToParams({ ...defaults, direction: 'outbound' }, defaults).get('origin')).toBe('');
   });
 
   it('ignores an unknown direction or area', () => {

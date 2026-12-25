@@ -4,7 +4,7 @@
  *
  * The mapping is driven by the shape of AppState rather than a hand-kept list, so a new
  * primitive field in AppState is synced automatically. Only values that differ from the
- * defaults are written, except the fixed end of the search (the destination, or the home
+ * defaults are written, except the fixed end of the search (the destination, or the origin
  * of an outbound search) and the active dates, whose defaults move with today's date.
  */
 import type { AppState } from '../state';
@@ -24,8 +24,6 @@ const PARAM_NAME: Partial<Record<keyof AppState, string>> = {
   direction: 'dir',
   destination: 'to',
   toArea: 'area',
-  airportsKm: 'nearKm',
-  airportsOff: 'skip',
   returnDate: 'return',
   departFrom: 'dayFrom',
   departTo: 'dayTo',
@@ -125,7 +123,7 @@ function sameValue(a: unknown, b: unknown): boolean {
  * and the dates, whose defaults depend on today.
  */
 function alwaysWritten(state: AppState): Set<keyof AppState> {
-  const keys = new Set<keyof AppState>([state.direction === 'outbound' ? 'home' : 'destination']);
+  const keys = new Set<keyof AppState>([state.direction === 'outbound' ? 'origin' : 'destination']);
   if (state.dateMode === 'flex') keys.add('month');
   else {
     keys.add('depart');
@@ -144,7 +142,7 @@ export function stateToParams(state: AppState, defaults: AppState): URLSearchPar
     if (!always.has(key) && sameValue(value, fallback)) continue;
     const name = paramName(key);
 
-    if (key === 'destination') {
+    if (key === 'destination' || key === 'origin') {
       const destination = value as Destination | null;
       params.set(name, destination?.iata ?? '');
       // A destination picked from search isn't in the static list, so carry its details.
@@ -237,7 +235,7 @@ export function stateFromParams(params: URLSearchParams, defaults: AppState): Ap
     const name = paramName(key);
     const fallback: unknown = defaults[key];
 
-    if (key === 'destination') {
+    if (key === 'destination' || key === 'origin') {
       const destination = destinationFromParams(params, name);
       if (destination !== undefined) next[key] = destination;
     } else if (key === 'home') {

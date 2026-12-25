@@ -1,6 +1,6 @@
 /**
  * Leaflet map of the open side of a search: origin airports flying to one destination, or
- * destinations reachable from airports near home. The basemap is a bundled vector layer of
+ * destinations reachable from one origin. The basemap is a bundled vector layer of
  * country shapes (Natural Earth via world-atlas), so no third-party tile server is involved.
  */
 import { useEffect, useRef } from 'react';
@@ -30,7 +30,7 @@ export interface MapAnchor extends LatLonPoint {
   /** Changes when the anchor moves to another place, which flies the map there. */
   key: string;
   label: string;
-  icon: 'flight_land' | 'home';
+  icon: 'flight_land' | 'flight_takeoff';
 }
 export interface Tier { bg: string; fg: string; bd: string }
 export interface FocusPoint { id: string; x: number; y: number; w: number; h: number }
@@ -45,8 +45,6 @@ export interface InboundMapProps {
   home: { name: string; lat: number; lon: number } | null;
   /** Start of the dashed "getting to the airport" line, or null when that estimate is off. */
   groundFrom: LatLonPoint | null;
-  /** Small dots for the airports an outbound search leaves from. */
-  dots: LatLonPoint[];
   loading: boolean;
   skeleton: { lat: number; lon: number }[];
   hoverId: string | null;
@@ -69,12 +67,6 @@ const worldGeoJson = (() => {
   const topology = countriesTopology as unknown as Topology<{ countries: GeometryCollection }>;
   return feature(topology, topology.objects.countries);
 })();
-
-/** How far a raised anchor pill floats above its point. */
-const ANCHOR_RAISE_PX = 16;
-
-/** Home anchors float above the point, so the airports around home stay visible. */
-const raisedAnchor = (anchor: MapAnchor) => anchor.icon === 'home';
 
 function escapeHtml(text: string): string {
   return text.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -129,12 +121,11 @@ class MapController {
   private skeletonMarkers: L.Marker[] = [];
   private anchorMarker: L.Marker | null = null;
   private homeMarker: L.Marker | null = null;
-  private dotMarkers: L.Marker[] = [];
   private selectedArc: L.Polyline | null = null;
   private hoverArc: L.Polyline | null = null;
   private groundLine: L.Polyline | null = null;
   private keys = {
-    items: '', dest: '', home: '', dots: '', sel: '', hov: '', gnd: '', fit: -1, skel: false, report: '',
+    items: '', dest: '', home: '', sel: '', hov: '', gnd: '', fit: -1, skel: false, report: '',
   };
   private zooming = false;
   private frame = 0;
@@ -181,7 +172,6 @@ class MapController {
     const homeKeyBefore = this.keys.home;
     this.syncAnchor();
     this.syncHome();
-    this.syncDots();
     this.syncSkeleton();
     if (homeKeyBefore !== this.keys.home) this.keys.items = '';
     const selectedChanged = (p.selectedId ?? '') !== this.lastSelected;
@@ -226,14 +216,12 @@ class MapController {
     const p = this.props.current;
     const size = this.map.getSize();
     const placed: number[][] = [];
-    const reserve = (marker: L.Marker | null, halfW: number, halfH: number, dy = 0) => {
+    const reserve = (marker: L.Marker | null, halfW: number, halfH: number) => {
       if (!marker) return;
       const pt = this.map.latLngToContainerPoint(marker.getLatLng());
-      placed.push([pt.x - halfW, pt.y + dy - halfH, pt.x + halfW, pt.y + dy + halfH]);
+      placed.push([pt.x - halfW, pt.y - halfH, pt.x + halfW, pt.y + halfH]);
     };
-    const raised = p.anchor ? raisedAnchor(p.anchor) : false;
-    reserve(this.anchorMarker, (p.anchor?.label.length ?? 6) * 4 + 22, 16, raised ? -ANCHOR_RAISE_PX - 13 : 0);
-    if (raised) reserve(this.anchorMarker, 8, 8);
+    reserve(this.anchorMarker, (p.anchor?.label.length ?? 6) * 4 + 22, 16);
     reserve(this.homeMarker, 16, 16);
     const records = [...this.markers.values()].sort((a, b) =>
       (a.item.id === p.selectedId ? -1e9 : a.item.value) - (b.item.id === p.selectedId ? -1e9 : b.item.value));
@@ -324,7 +312,8 @@ class MapController {
     const p = this.props.current;
     const d = p.anchor;
     const key = d ? [d.key, d.label, d.icon, p.accent].join('|') : '';
-    if (key === this.keys.dest) return;
+    // With no anchor at the start the key is unchanged, but the map still needs a view.
+    if (key === this.keys.dest && this.viewSet) return;
     const moved = !d || !this.keys.dest || this.keys.dest.split('|')[0] !== d.key;
     this.keys.dest = key;
     if (this.anchorMarker) { this.map.removeLayer(this.anchorMarker); this.anchorMarker = null; }
@@ -332,21 +321,11 @@ class MapController {
       if (!this.viewSet) { this.map.setView([47, 2], 4); this.viewSet = true; }
       return;
     }
-    const raised = raisedAnchor(d);
-    const pill = '<div style="position:absolute;left:0;top:0;display:flex;align-items:center;'
-      + `transform:translate(-50%,${raised ? `calc(-100% - ${ANCHOR_RAISE_PX}px)` : '-50%'});`
+    const html = '<div style="position:absolute;left:0;top:0;transform:translate(-50%,-50%);display:flex;align-items:center;'
       + 'gap:5px;padding:5px 11px 5px 8px;border-radius:999px;background:#1d1e23;color:#fff;'
       + 'font:700 13px/16px Figtree,system-ui,sans-serif;white-space:nowrap;'
       + `box-shadow:0 0 0 5px color-mix(in srgb,${p.accent} 30%,transparent),0 4px 12px rgba(0,0,0,.25)">`
       + `<span style="${ICON_FONT}font-size:17px">${d.icon}</span>${escapeHtml(d.label)}</div>`;
-    // A raised pill leaves the airports right next to home visible, with a stem down to home itself.
-    const stem = raised
-      ? `<div style="position:absolute;left:-1px;top:-${ANCHOR_RAISE_PX}px;width:2px;height:${ANCHOR_RAISE_PX}px;`
-        + 'background:#1d1e23"></div>'
-        + '<div style="position:absolute;left:0;top:0;transform:translate(-50%,-50%);width:12px;height:12px;'
-        + 'border-radius:50%;background:#fff;border:3px solid #1d1e23;box-sizing:border-box"></div>'
-      : '';
-    const html = stem + pill;
     this.anchorMarker = L.marker([d.lat, d.lon], {
       interactive: false, keyboard: false, zIndexOffset: 4000,
       icon: L.divIcon({ className: 'ib-marker', iconSize: [0, 0], iconAnchor: [0, 0], html }),
@@ -374,22 +353,6 @@ class MapController {
       interactive: false, keyboard: false, zIndexOffset: 3500,
       icon: L.divIcon({ className: 'ib-marker', iconSize: [0, 0], iconAnchor: [0, 0], html }),
     }).addTo(this.map);
-  }
-
-  private syncDots() {
-    const dots = this.props.current.dots;
-    const key = dots.map(d => `${d.lat},${d.lon}`).join('|');
-    if (key === this.keys.dots) return;
-    this.keys.dots = key;
-    this.dotMarkers.forEach(m => this.map.removeLayer(m));
-    this.dotMarkers = dots.map(d => L.marker([d.lat, d.lon], {
-      interactive: false, keyboard: false, zIndexOffset: 3800,
-      icon: L.divIcon({
-        className: 'ib-marker', iconSize: [0, 0], iconAnchor: [0, 0],
-        html: '<div style="position:absolute;left:0;top:0;transform:translate(-50%,-50%);width:9px;height:9px;'
-          + 'border-radius:50%;background:#1d1e23;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.3)"></div>',
-      }),
-    }).addTo(this.map));
   }
 
   private syncArcs() {

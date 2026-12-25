@@ -1,15 +1,15 @@
 # Whence
 
 Pick where you want to go, and see every airport you could fly *from*, priced on a map.
-Whence inverts the usual flight search: one destination, all origins. It also runs the other
-way ("Where to?"): one home, every destination, flying from any airport near home with the
-trip to that airport added.
+Whence inverts the usual flight search: one destination, all origins. The ⇄ button between
+From and To flips it the usual way round: one origin, and "Anywhere" (or a region, a few
+countries, or the area around a city) as the destination.
 
 **Live demo:** https://toldry.github.io/Whence/ (sample prices from the built-in mock, not real fares).
 
 ```mermaid
 flowchart LR
-  ui[frontend/<br/>Vite + React + Leaflet] -->|GET /api/inbound<br/>GET /api/outbound<br/>GET /api/places<br/>GET /api/airports/near| api[backend/<br/>Node 22 + TypeScript]
+  ui[frontend/<br/>Vite + React + Leaflet] -->|GET /api/inbound<br/>GET /api/outbound<br/>GET /api/places| api[backend/<br/>Node 22 + TypeScript]
   api --> cache[(in-memory cache)]
   api --> provider{FareProvider}
   provider --> mock[Mock fares]

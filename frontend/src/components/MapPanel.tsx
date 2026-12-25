@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 import { MOCK_AIRPORTS } from '../data/places';
 import { formatAge, formatDuration, formatMoney, km } from '../lib/format';
-import { anchorLabel, type SearchAnchor } from '../lib/anchor';
+import type { SearchAnchor } from '../lib/anchor';
 import { STALE_ROW_HOURS, type BagChoice, type ResultRow } from '../lib/results';
 import type { Store } from '../state';
 import { ACCENT, TIERS } from '../theme';
@@ -33,7 +33,7 @@ export function MapPanel({ store, anchor, rows, status, legend, priceCaption }: 
     : status.kind === 'error' ? { icon: 'error', text: 'Prices unavailable right now' }
       : status.kind === 'empty' ? { icon: 'search', text: outbound ? 'No places to show' : 'No airports to show' }
         : status.kind === 'no-destination' ? { icon: 'flight_land', text: 'Choose a destination' }
-          : status.kind === 'no-origin' ? { icon: 'flight_takeoff', text: 'Choose an airport to fly from' } : null;
+          : status.kind === 'no-origin' ? { icon: 'flight_takeoff', text: 'Choose where to fly from' } : null;
 
   // The card follows a hovered marker, otherwise the selected one.
   const selectedId = rows.some(r => r.airport.iata === s.selectedId) ? s.selectedId : null;
@@ -51,12 +51,11 @@ export function MapPanel({ store, anchor, rows, status, legend, priceCaption }: 
         })) : []}
         tiers={TIERS}
         anchor={anchor ? {
-          key: outbound ? `home:${anchor.lat},${anchor.lon}` : anchor.iata ?? anchor.name,
-          label: anchorLabel(anchor), icon: outbound ? 'home' : 'flight_land', lat: anchor.lat, lon: anchor.lon,
+          key: `${anchor.direction}:${anchor.iata}`, label: anchor.name,
+          icon: outbound ? 'flight_takeoff' : 'flight_land', lat: anchor.lat, lon: anchor.lon,
         } : null}
-        home={outbound ? null : home}
+        home={home}
         groundFrom={home}
-        dots={outbound ? anchor.departures : []}
         loading={status.kind === 'loading'}
         skeleton={MOCK_AIRPORTS.filter(a => a.iata !== anchor?.iata)}
         hoverId={s.hoverId}
@@ -98,7 +97,7 @@ export function MapPanel({ store, anchor, rows, status, legend, priceCaption }: 
       {cardRow && focus && anchor && (
         <RouteCard
           row={cardRow} focus={focus} pinned={cardId === selectedId && (!hoverId || hoverId === selectedId)}
-          arrival={outbound ? cardRow.airport : { iata: anchor.iata ?? '', city: anchor.name }}
+          arrival={outbound ? cardRow.airport : { iata: anchor.iata, city: anchor.name }}
           home={home} money={money} round={s.trip === 'round'} caption={priceCaption}
           bags={{ cabin: s.bagCabin, checked: s.bagChecked }}
           onClose={() => set({ selectedId: null })}

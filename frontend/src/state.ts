@@ -5,7 +5,8 @@ import type { Direction, OriginScope, SortKey, StopsFilter } from './lib/results
 import type { FitRequest, FocusPoint } from './components/InboundMap';
 
 export type PopoverKey =
-  | 'currency' | 'trip' | 'pax' | 'cabin' | 'from' | 'to' | 'area' | 'dates'
+  /** `place` is the search box for the fixed side; `area` the picker for the open side. */
+  | 'currency' | 'trip' | 'pax' | 'cabin' | 'place' | 'area' | 'dates'
   | 'stops' | 'price' | 'airlines' | 'duration' | 'bags' | 'home' | 'sort' | 'groundInfo';
 
 /** A set of places: anywhere, some regions or countries, or a circle around a city. */
@@ -29,12 +30,10 @@ export interface AppState {
   destination: Destination | null;
   /** Inbound: where you may fly from. */
   from: AreaState;
-  /** Outbound: where you may go. The outbound origin is `home`. */
+  /** Outbound: where you leave from. */
+  origin: Destination | null;
+  /** Outbound: where you may go. */
   toArea: AreaState;
-  /** Outbound: also fly from airports this close to home. The nearest airport always counts. */
-  airportsKm: number;
-  /** Outbound: nearby airports the user left out. */
-  airportsOff: string[];
   trip: TripType;
   dateMode: DateMode;
   flexKind: FlexKind;
@@ -62,10 +61,7 @@ export interface AppState {
   bagCabin: boolean;
   bagChecked: boolean;
   includeGround: boolean;
-  /**
-   * Where the "getting to the airport" estimate starts: a preset or any searched-for city.
-   * An outbound search flies from the airports around it.
-   */
+  /** Where the "getting to the airport" estimate starts: a preset or any searched-for city. */
   home: HomeCity;
   sort: SortKey;
   currency: string;
@@ -157,6 +153,17 @@ export function departWindow(
   return { from: dateOfSpanDay(s.month, fromIndex), to: dateOfSpanDay(s.month, toIndex) };
 }
 
+/**
+ * The ⇄ button: the fixed place moves to the other side and the area comes with it, so
+ * "Anywhere → Lisbon" becomes "Lisbon → Anywhere" and back.
+ */
+export function swapSides(s: AppState): Partial<AppState> {
+  const cleared = { selectedId: null, hoverId: null, focusPoint: null, popover: null };
+  return s.direction === 'inbound'
+    ? { ...cleared, direction: 'outbound', origin: s.destination, toArea: s.from }
+    : { ...cleared, direction: 'inbound', destination: s.origin, from: s.toArea };
+}
+
 export function scopeFromState(from: AreaState): OriginScope {
   switch (from.type) {
     // Nothing picked yet means no limit, so opening a tab never empties the list.
@@ -177,9 +184,8 @@ export function initialState(): AppState {
     direction: 'inbound',
     destination: DESTINATION_BY_IATA.LIS,
     from: anywhere,
+    origin: null,
     toArea: anywhere,
-    airportsKm: 150,
-    airportsOff: [],
     trip: 'round', dateMode: 'flex', flexKind: 'weekend', month, length: 5,
     monthTo: '', departFrom: 1, departTo: END_OF_SPAN,
     depart: `${month}-12`, returnDate: `${month}-15`,

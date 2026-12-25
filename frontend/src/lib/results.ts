@@ -18,8 +18,8 @@ export type OriginScope =
   | { type: 'near'; lat: number; lon: number; radiusKm: number };
 
 /**
- * inbound: one destination, every origin ("Where from?").
- * outbound: one home, every destination ("Where to?").
+ * inbound: one destination, every origin ("Anywhere → Lisbon").
+ * outbound: one origin, every destination ("Lisbon → Anywhere"), after the ⇄ swap.
  */
 export type Direction = 'inbound' | 'outbound';
 
@@ -171,7 +171,7 @@ export function fareOptions(ctx: ResultContext): FareOption[] {
   const outbound = ctx.direction === 'outbound';
   if (!response || (!outbound && !destination)) return [];
   const scale = (CABIN_MULTIPLIER[ctx.cabin] ?? 1) * passengerFactor(ctx.travellers);
-  // An outbound search from several airports near home can price a hop between two of them.
+  // A city code can stand for several airports, so skip a "flight" from one of them to another.
   const departures = outbound ? new Set(response.fares.map(fare => fare.origin)) : null;
   const options: FareOption[] = [];
   for (const fare of response.fares) {

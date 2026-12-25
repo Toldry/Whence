@@ -9,7 +9,7 @@ import type {
   TripQuery,
 } from './types';
 import { distanceKm } from '../data/geo';
-import { DESTINATIONS, DESTINATION_BY_IATA, MOCK_AIRPORTS } from '../data/places';
+import { DESTINATIONS, MOCK_AIRPORTS } from '../data/places';
 
 interface SeedFare {
   price: number;
@@ -216,11 +216,10 @@ function routeFares(query: TripQuery, from: AirportInfo, to: AirportInfo, now: n
 }
 
 export function buildResponse(query: InboundQuery, mode: string | null = null): InboundResponse {
-  const found = DESTINATION_BY_IATA[query.destination];
+  const destination = MOCK_PLACE_BY_IATA[query.destination];
   const empty: InboundResponse = { destination: query.destination, currency: 'EUR', fares: [], airports: {} };
-  if (!found || mode === 'empty') return empty;
+  if (!destination || mode === 'empty') return empty;
 
-  const destination = asAirport(found);
   const now = Date.now();
   const fares: Fare[] = [];
   const airports: Record<string, AirportInfo> = { [destination.iata]: destination };
@@ -274,18 +273,13 @@ export function createMockFareSource(): FareSource {
     searchOutbound(query, signal) {
       return delayed(mode => buildOutboundResponse(query, mode), signal);
     },
-    async nearbyAirports(lat, lon, radiusKm) {
-      return MOCK_PLACES
-        .map(airport => ({ ...airport, km: Math.round(distanceKm({ lat, lon }, airport)) }))
-        .filter(airport => airport.km <= radiusKm)
-        .sort((a, b) => a.km - b.km)
-        .slice(0, 12);
-    },
     async searchPlaces(text) {
       const needle = text.trim().toLowerCase();
-      return DESTINATIONS
-        .filter(d => !needle || [d.city, d.iata, d.country, d.airport].some(v => v.toLowerCase().includes(needle)))
-        .map(d => ({ iata: d.iata, name: d.airport, city: d.city, country: d.country, lat: d.lat, lon: d.lon, type: 'airport' }));
+      // With nothing typed, suggest the popular destinations; a search covers every mock place.
+      const places = needle ? MOCK_PLACES : DESTINATIONS.map(asAirport);
+      return places
+        .filter(p => !needle || [p.city, p.iata, p.country, p.name].some(v => v.toLowerCase().includes(needle)))
+        .map(p => ({ ...p, type: 'airport' }));
     },
   };
 }

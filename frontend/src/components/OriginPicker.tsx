@@ -26,7 +26,7 @@ const TABS: { key: AreaState['type']; label: string; icon: string; hint: string;
   {
     key: 'anywhere', label: 'Anywhere', icon: 'public',
     hint: 'Every airport with cached fares to your destination.',
-    hintTo: 'Every place with cached fares from your airports.',
+    hintTo: 'Every place with cached fares from where you leave.',
   },
   { key: 'region', label: 'Regions', icon: 'map', hint: 'Pick whole continents or parts of them.' },
   { key: 'country', label: 'Countries', icon: 'flag', hint: 'Pick one or more countries.' },
@@ -63,7 +63,6 @@ export function OriginField({ store, matchCount, airportCounts, side = 'from' }:
 }) {
   const { state: s, set, togglePopover, closePopover } = store;
   const field = side === 'from' ? 'from' : 'toArea';
-  const popoverKey = side === 'from' ? 'from' : 'area';
   const f = s[field];
   const setFrom = (patch: Partial<AreaState>) => set(st => ({ [field]: { ...st[field], ...patch } }));
   const value = describeOrigin(f);
@@ -73,8 +72,8 @@ export function OriginField({ store, matchCount, airportCounts, side = 'from' }:
 
   return (
     <Dropdown
-      className={`field-wrap ${side === 'from' ? 'field-from' : 'field-to field-area'}`} open={s.popover === popoverKey}
-      onToggle={() => togglePopover(popoverKey)} width={420} align={side === 'from' ? 'left' : 'right'}
+      className={`field-wrap field-area field-${side}`} open={s.popover === 'area'}
+      onToggle={() => togglePopover('area')} width={420} align={side === 'from' ? 'left' : 'right'}
       triggerClassName="field"
       trigger={<>
         <Icon name={side === 'from' ? 'flight_takeoff' : 'public'} size={22} className={side === 'from' ? 'muted' : 'accent'} />
