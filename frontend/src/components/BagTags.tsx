@@ -11,8 +11,10 @@ const KIND = {
  * Two tags, cabin bag and checked bag, saying whether the fare includes each one and,
  * when it does not, roughly what adding one costs per traveller.
  */
-export function BagTags({ baggage, chosen, money, round }: {
+export function BagTags({ baggage, chosen, money, round, cabin }: {
   baggage: FareBaggage | null | undefined;
+  /** The searched cabin; above economy both bags count as included, as in the price. */
+  cabin: string;
   /** Bags being priced in; their tags are highlighted. */
   chosen: BagChoice;
   money(v: number): string;
@@ -20,14 +22,15 @@ export function BagTags({ baggage, chosen, money, round }: {
 }) {
   return (
     <div className="bag-tags">
-      <BagTag kind="cabin" baggage={baggage} chosen={chosen.cabin} money={money} round={round} />
-      <BagTag kind="checked" baggage={baggage} chosen={chosen.checked} money={money} round={round} />
+      <BagTag kind="cabin" baggage={baggage} chosen={chosen.cabin} money={money} round={round} cabin={cabin} />
+      <BagTag kind="checked" baggage={baggage} chosen={chosen.checked} money={money} round={round} cabin={cabin} />
     </div>
   );
 }
 
-function BagTag({ kind, baggage, chosen, money, round }: {
+function BagTag({ kind, baggage, chosen, money, round, cabin }: {
   kind: keyof BagChoice; baggage: FareBaggage | null | undefined; chosen: boolean; money(v: number): string; round: boolean;
+  cabin: string;
 }) {
   const { name, icon, what } = KIND[kind];
   const included = kind === 'cabin' ? baggage?.cabin_bag : baggage?.checked_bag;
@@ -37,7 +40,12 @@ function BagTag({ kind, baggage, chosen, money, round }: {
   let state: 'included' | 'fee' | 'none' | 'unknown';
   let label: string;
   let title: string;
-  if (included == null) {
+  if (cabin !== 'Economy' && !included) {
+    // Matches bagLinesFor: cabins above economy include both bags on almost every airline.
+    state = 'included';
+    label = name;
+    title = `${cabin} fares include ${what} on almost every airline.`;
+  } else if (included == null) {
     state = 'unknown';
     label = `${name} ?`;
     title = `The cached fare doesn’t say whether ${what} is included. Check the live price.`;
