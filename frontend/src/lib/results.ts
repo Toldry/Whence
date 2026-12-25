@@ -4,7 +4,7 @@
  * outbound one. Pure and UI-free so it can be unit-tested and reused by the list, the map
  * and empty states.
  */
-import type { AirportInfo, Fare, InboundResponse, TripType } from '../api/types';
+import type { AirportInfo, Fare, FareBaggage, InboundResponse, TripType } from '../api/types';
 import { distanceKm, estimateFlightMinutes, estimateGround, type GroundEstimate, type LatLon } from '../data/geo';
 import type { HomeCity } from '../data/places';
 import { countryCodeOf, regionsOfCountry } from '../data/regions';
@@ -116,6 +116,8 @@ export interface ResultRow extends FareOption {
   ground: GroundEstimate | null;
   /** Ground cost for the whole party, both ways on round trips, EUR. */
   groundCost: number;
+  /** Typical fees for the chosen bags on the flight from home, whole party, EUR; 0 otherwise. */
+  groundBagCost: number;
   total: number;
   /** The value the list and map rank on: total when home is set, otherwise flight. */
   value: number;
@@ -130,23 +132,84 @@ export function bagTravellers(t: Travellers): number {
   return t.adults + t.children;
 }
 
+/** Bag kinds in the order they are listed. */
+export const BAG_KINDS = ['cabin', 'checked'] as const;
+
 /**
- * Estimated fees for the chosen bags on one fare, for the whole party. Cabins above
- * economy include both kinds of bag on almost every airline, so they add nothing.
+ * One chosen bag on one flight. A fare's single ticket carries its bags through, so it
+ * gets one line per kind; each separate ticket of a self-transfer, and the flight from
+ * home, gets its own.
  */
+export interface BagLine {
+  kind: keyof BagChoice;
+  /**
+   * included: costs nothing, because the cabin is above economy or the fare says so.
+   * fee: an estimated fee in `cost`. unpriced: not included and no fee is known.
+   */
+  state: 'included' | 'fee' | 'unpriced';
+  /** Why an included bag is free. */
+  reason?: 'cabin' | 'fare';
+  /** Whole party, EUR; 0 unless state is fee. */
+  cost: number;
+  /** The fee is a typical one for any airline, as the flight's airline is unknown. */
+  generic?: boolean;
+}
+
+/** Bag lines for one ticket with known (or unknown) baggage, for the whole party. */
+export function bagLinesFor(
+  baggage: FareBaggage | null | undefined, bags: BagChoice, cabin: string, travellers: Travellers,
+): BagLine[] {
+  return BAG_KINDS.filter(kind => bags[kind]).map((kind): BagLine => {
+    // Cabins above economy include both kinds of bag on almost every airline.
+    if (cabin !== 'Economy') return { kind, state: 'included', reason: 'cabin', cost: 0 };
+    const included = kind === 'cabin' ? baggage?.cabin_bag : baggage?.checked_bag;
+    if (included === true) return { kind, state: 'included', reason: 'fare', cost: 0 };
+    const fee = kind === 'cabin' ? baggage?.cabin_bag_fee : baggage?.checked_bag_fee;
+    if (fee == null) return { kind, state: 'unpriced', cost: 0 };
+    return { kind, state: 'fee', cost: fee * bagTravellers(travellers) };
+  });
+}
+
+/**
+ * Typical fees for adding a bag on one flight, per traveller, EUR, for the flight from
+ * home, whose airline is unknown. In line with the back end's table for full-service
+ * and US carriers (backend/src/providers/baggage.ts).
+ */
+export const GENERIC_BAG_FEES = { cabin: 20, checked: 35, checkedLongHaul: 65 };
+export const LONG_HAUL_KM = 3500;
+
+/** Bag lines for the flight from home: typical fees, per flight, both ways on round trips. */
+export function homeFlightBagLines(
+  ground: GroundEstimate | null, bags: BagChoice, cabin: string, travellers: Travellers, trip: TripType,
+): BagLine[] {
+  if (ground?.mode !== 'flight') return [];
+  const flights = trip === 'round' ? 2 : 1;
+  return BAG_KINDS.filter(kind => bags[kind]).map((kind): BagLine => {
+    if (cabin !== 'Economy') return { kind, state: 'included', reason: 'cabin', cost: 0 };
+    const fee = kind === 'cabin' ? GENERIC_BAG_FEES.cabin
+      : ground.km >= LONG_HAUL_KM ? GENERIC_BAG_FEES.checkedLongHaul : GENERIC_BAG_FEES.checked;
+    return { kind, state: 'fee', cost: fee * flights * bagTravellers(travellers), generic: true };
+  });
+}
+
+/** The bags of each separate ticket on a fare: one per self-transfer leg, else the fare's own. */
+export function ticketBaggage(fare: Fare): (FareBaggage | null | undefined)[] {
+  return fare.self_transfer?.legs.length ? fare.self_transfer.legs.map(leg => leg.baggage) : [fare.baggage];
+}
+
+/** Estimated fees for the chosen bags on one fare, for the whole party, on every ticket. */
 export function bagCostFor(
   fare: Fare, bags: BagChoice, cabin: string, travellers: Travellers,
 ): { bagCost: number; bagsUnpriced: (keyof BagChoice)[] } {
-  const chosen = (['cabin', 'checked'] as const).filter(kind => bags[kind]);
-  if (!chosen.length || cabin !== 'Economy') return { bagCost: 0, bagsUnpriced: [] };
-  let perTraveller = 0;
-  const bagsUnpriced: (keyof BagChoice)[] = [];
-  for (const kind of chosen) {
-    const fee = kind === 'cabin' ? fare.baggage?.cabin_bag_fee : fare.baggage?.checked_bag_fee;
-    if (fee == null) bagsUnpriced.push(kind);
-    else perTraveller += fee;
-  }
-  return { bagCost: perTraveller * bagTravellers(travellers), bagsUnpriced };
+  const lines = ticketBaggage(fare).flatMap(baggage => bagLinesFor(baggage, bags, cabin, travellers));
+  return summariseBags(lines);
+}
+
+function summariseBags(lines: BagLine[]): { bagCost: number; bagsUnpriced: (keyof BagChoice)[] } {
+  return {
+    bagCost: lines.reduce((sum, line) => sum + line.cost, 0),
+    bagsUnpriced: BAG_KINDS.filter(kind => lines.some(line => line.kind === kind && line.state === 'unpriced')),
+  };
 }
 
 export function passengerFactor(t: Travellers): number {
@@ -197,11 +260,25 @@ export function fareOptions(ctx: ResultContext): FareOption[] {
   return options;
 }
 
-/** Getting to `airport` from the home city for the whole party, both ways on round trips. */
-function groundFor(ctx: ResultContext, airport: AirportInfo): { ground: GroundEstimate | null; groundCost: number } {
-  if (!ctx.home) return { ground: null, groundCost: 0 };
+interface GroundPart {
+  ground: GroundEstimate | null;
+  groundCost: number;
+  groundBagCost: number;
+}
+
+/**
+ * Getting to `airport` from the home city for the whole party, both ways on round trips,
+ * and, when that is a flight, typical fees for the chosen bags on it.
+ */
+function groundFor(ctx: ResultContext, airport: AirportInfo): GroundPart {
+  if (!ctx.home) return { ground: null, groundCost: 0, groundBagCost: 0 };
   const ground = estimateGround(ctx.home, airport);
-  return { ground, groundCost: ground.cost * (ctx.trip === 'round' ? 2 : 1) * groundPassengerFactor(ctx.travellers) };
+  const bagLines = homeFlightBagLines(ground, ctx.bags ?? NO_BAGS, ctx.cabin, ctx.travellers, ctx.trip);
+  return {
+    ground,
+    groundCost: ground.cost * (ctx.trip === 'round' ? 2 : 1) * groundPassengerFactor(ctx.travellers),
+    groundBagCost: bagLines.reduce((sum, line) => sum + line.cost, 0),
+  };
 }
 
 /**
@@ -215,11 +292,15 @@ export function isHomeAirport(ctx: ResultContext, option: FareOption): boolean {
 
 export function computeRows(ctx: ResultContext, filters: ResultFilters): ResultRow[] {
   const byPlace = new Map<string, FareOption[]>();
-  const groundByDeparture = new Map<string, ReturnType<typeof groundFor>>();
+  const groundByDeparture = new Map<string, GroundPart>();
   const groundOf = (option: FareOption) => {
     const iata = option.departure.iata;
     if (!groundByDeparture.has(iata)) groundByDeparture.set(iata, groundFor(ctx, option.departure));
     return groundByDeparture.get(iata)!;
+  };
+  const doorToDoor = (option: FareOption) => {
+    const { groundCost, groundBagCost } = groundOf(option);
+    return option.flight + groundCost + groundBagCost;
   };
   for (const option of fareOptions(ctx)) {
     if (!inScope(option.airport, filters.scope) && !isHomeAirport(ctx, option)) continue;
@@ -229,8 +310,7 @@ export function computeRows(ctx: ResultContext, filters: ResultFilters): ResultR
     }
     if (filters.stops === '0' && option.fare.transfers > 0) continue;
     if (filters.stops === '1' && option.fare.transfers > 1) continue;
-    const { groundCost } = groundOf(option);
-    if (filters.maxPrice != null && option.flight + groundCost > filters.maxPrice) continue;
+    if (filters.maxPrice != null && doorToDoor(option) > filters.maxPrice) continue;
     if (filters.maxDurationHours != null && option.durationMinutes > filters.maxDurationHours * 60) continue;
     if (filters.airlines.length && !option.fare.airlines.some(a => filters.airlines.includes(a))) continue;
     const list = byPlace.get(option.airport.iata) ?? [];
@@ -241,12 +321,12 @@ export function computeRows(ctx: ResultContext, filters: ResultFilters): ResultR
   const rows: ResultRow[] = [];
   for (const options of byPlace.values()) {
     // Outbound options can leave from different airports, so the cheapest is the cheapest door to door.
-    options.sort((a, b) => a.flight + groundOf(a).groundCost - (b.flight + groundOf(b).groundCost));
+    options.sort((a, b) => doorToDoor(a) - doorToDoor(b));
     const best = options[0];
     const nonstopAlternative = best.fare.transfers > 0 ? options.find(o => o.fare.transfers === 0) ?? null : null;
-    const { ground, groundCost } = groundOf(best);
-    const total = best.flight + groundCost;
-    rows.push({ ...best, ground, groundCost, total, value: ctx.home ? total : best.flight, nonstopAlternative, tier: 0 });
+    const { ground, groundCost, groundBagCost } = groundOf(best);
+    const total = doorToDoor(best);
+    rows.push({ ...best, ground, groundCost, groundBagCost, total, value: ctx.home ? total : best.flight, nonstopAlternative, tier: 0 });
   }
   assignTiers(rows);
   return rows;

@@ -3,12 +3,14 @@ import { MOCK_AIRPORTS, type HomeCity } from '../data/places';
 import { formatAge, formatDuration, formatMoney, km } from '../lib/format';
 import type { SearchAnchor } from '../lib/anchor';
 import { liveTickets } from '../lib/liveLinks';
-import { STALE_ROW_HOURS, type BagChoice, type ResultRow } from '../lib/results';
+import { STALE_ROW_HOURS, type BagChoice, type ResultRow, type Travellers } from '../lib/results';
 import type { Store } from '../state';
 import { ACCENT, TIERS } from '../theme';
 import { InboundMap, type MapApi } from './InboundMap';
 import { BagTags } from './BagTags';
-import { dateRange, GROUND_MODE, SELF_TRANSFER_WARNING, stopsLabel, unpricedLabel, type ListStatus } from './ResultsList';
+import { legTime, TripBreakdown } from './TripBreakdown';
+import { tripLegs } from '../lib/tripLegs';
+import { dateRange, SELF_TRANSFER_WARNING, stopsLabel, type ListStatus } from './ResultsList';
 import { Icon } from './ui';
 
 const CARD_WIDTH = 300;
@@ -101,6 +103,7 @@ export function MapPanel({ store, anchor, rows, status, legend, priceCaption }: 
           arrival={outbound ? cardRow.airport : { iata: anchor.iata, city: anchor.name }}
           home={home} money={money} currency={s.currency} round={s.trip === 'round'} caption={priceCaption}
           bags={{ cabin: s.bagCabin, checked: s.bagChecked }}
+          cabin={s.cabin} travellers={{ adults: s.adults, children: s.children, infants: s.infants }}
           onClose={() => set({ selectedId: null })}
         />
       )}
@@ -108,9 +111,11 @@ export function MapPanel({ store, anchor, rows, status, legend, priceCaption }: 
   );
 }
 
-function RouteCard({ row, focus, pinned, arrival, home, money, currency, round, caption, bags, onClose }: {
+function RouteCard({ row, focus, pinned, arrival, home, money, currency, round, caption, bags, cabin, travellers, onClose }: {
   row: ResultRow;
   bags: BagChoice;
+  cabin: string;
+  travellers: Travellers;
   focus: { x: number; y: number; w: number; h: number };
   pinned: boolean;
   /** Where the flight lands: the search's destination, or the row's place on an outbound search. */
@@ -123,18 +128,20 @@ function RouteCard({ row, focus, pinned, arrival, home, money, currency, round, 
   caption: string;
   onClose(): void;
 }) {
-  const mode = row.ground ? GROUND_MODE[row.ground.mode] : null;
   const stale = row.ageHours !== null && row.ageHours >= STALE_ROW_HOURS;
 
   // Place above the marker, else below, else beside it.
   const legs = row.via ? row.fare.self_transfer?.legs ?? [] : [];
   // Leg prices scaled like the fare (cabin and party).
   const legScale = row.fare.price > 0 ? row.ticket / row.fare.price : 1;
-  const bagged = row.bagCost > 0 || row.bagsUnpriced.length > 0;
+  const tripParts = tripLegs(row, { home, arrivalIata: arrival.iata, bags, cabin, travellers, trip: round ? 'round' : 'oneway' });
+  const bagLines = tripParts.reduce((count, part) => count + part.bags.length, 0);
+  // The journey is listed leg by leg when it has more than one price in it.
+  const itemised = tripParts.length > 1 || bagLines > 0;
   // One button per separate ticket, the flight from home included.
   const tickets = liveTickets(row, home, arrival.iata, currency);
-  const estimatedHeight = (home ? 300 : 225) + 30 + (bagged ? 30 : 0) + (row.nonstopAlternative ? 20 : 0)
-    + (pinned ? 50 * tickets.length : 0) + (legs.length ? 150 : 0);
+  const estimatedHeight = 225 + 30 + (itemised ? 60 + 45 * tripParts.length + 26 * bagLines : 0)
+    + (row.nonstopAlternative ? 20 : 0) + (pinned ? 50 * tickets.length : 0) + (legs.length ? (itemised ? 90 : 150) : 0);
   const clampX = (x: number) => Math.max(HALF_CARD, Math.min(focus.w - HALF_CARD, x));
   let top: number | null = focus.y - 22 - estimatedHeight;
   let left = clampX(focus.x);
@@ -168,7 +175,7 @@ function RouteCard({ row, focus, pinned, arrival, home, money, currency, round, 
         <div className="self-transfer-box">
           <div className="self-transfer-head"><Icon name="warning" size={16} />Self-transfer on separate tickets</div>
           <p>{SELF_TRANSFER_WARNING}</p>
-          {legs.map((leg, index) => (
+          {!itemised && legs.map((leg, index) => (
             <div key={index} className="card-line">
               <span>{leg.origin} → {leg.destination} · {legTime(leg.departure_at)}{leg.airlines.length ? ` · ${leg.airlines.join(', ')}` : ''}</span>
               <strong>{money(leg.price * legScale)}</strong>
@@ -177,21 +184,10 @@ function RouteCard({ row, focus, pinned, arrival, home, money, currency, round, 
           <div className="subtle">{formatDuration(row.fare.self_transfer.layover_minutes)} to change planes in {row.via.city}</div>
         </div>
       )}
-      {(row.ground && mode && home) || bagged ? (
+      {itemised ? (
         <div className="card-total">
-          <div className="card-line"><span><Icon name="flight" size={15} className="muted" />Flight {row.departure.iata} → {arrival.iata}</span><strong>{money(row.ticket)}</strong></div>
-          {bagged && (
-            <div className="card-line"><span><Icon name="luggage" size={15} className="muted" />
-              <span>Bags, estimated{row.bagsUnpriced.length > 0 ? ` · ${unpricedLabel(row.bagsUnpriced).toLowerCase()} not priced` : ''}</span></span>
-              <strong>{money(row.bagCost)}</strong></div>
-          )}
-          {row.ground && mode && home && (
-          <div className="card-line"><span><Icon name={mode.icon} size={15} className="muted" />
-            <span>{row.ground.mode === 'transfer' ? `${home.name} to the airport` : `${home.name} → ${row.departure.city} by ${mode.verb}`} · {formatDuration(row.ground.minutes)}{round ? ' each way, priced both ways' : ''}</span></span>
-            <strong>{money(row.groundCost)}</strong></div>
-          )}
-          <div className="card-sep" />
-          <div className="card-line card-sum"><span>{row.ground ? 'Total trip' : caption}</span><span>{money(row.total)}</span></div>
+          <TripBreakdown legs={tripParts} home={home} money={money} round={round} cabin={cabin}
+            totalLabel={row.ground ? 'Total trip' : caption} />
         </div>
       ) : (
         <div className="card-price"><span className="card-price-value">{money(row.flight)}</span><span className="subtle">{caption}</span></div>
@@ -214,13 +210,4 @@ function RouteCard({ row, focus, pinned, arrival, home, money, currency, round, 
       )}
     </div>
   );
-}
-
-/** "Wed 25 Nov, 16:20" in the airport's local time, as the upstream sends it. */
-function legTime(departureAt: string): string {
-  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2})/.exec(departureAt);
-  if (!match) return departureAt;
-  const day = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
-  const label = day.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
-  return `${label}, ${match[4]}`;
 }
