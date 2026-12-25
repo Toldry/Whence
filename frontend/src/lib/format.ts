@@ -1,15 +1,11 @@
-/** Display rates relative to EUR. Placeholder values; a real FX feed can replace them. */
-export const CURRENCY_RATES: Record<string, number> = {
-  EUR: 1, GBP: 0.86, USD: 1.09, CHF: 0.94, SEK: 11.3, PLN: 4.28,
-};
-export const CURRENCY_NAMES: Record<string, string> = {
-  EUR: 'Euro', GBP: 'British pound', USD: 'US dollar', CHF: 'Swiss franc', SEK: 'Swedish krona', PLN: 'Polish złoty',
-};
+import { displayCurrency, rateFor } from './currencies';
 
+/** Formats a EUR amount in the chosen currency; EUR when that currency has no rate yet. */
 export function formatMoney(amountEur: number, currency: string): string {
+  const shown = displayCurrency(currency);
   return new Intl.NumberFormat('en-GB', {
-    style: 'currency', currency, currencyDisplay: 'narrowSymbol', maximumFractionDigits: 0, minimumFractionDigits: 0,
-  }).format(Math.round(amountEur * (CURRENCY_RATES[currency] ?? 1)));
+    style: 'currency', currency: shown, currencyDisplay: 'narrowSymbol', maximumFractionDigits: 0, minimumFractionDigits: 0,
+  }).format(Math.round(amountEur * (rateFor(shown) ?? 1)));
 }
 
 export function currencySymbol(currency: string): string {

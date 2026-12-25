@@ -3,7 +3,8 @@ import { usingMockData, type TripQuery } from './api';
 import { countryCodeOf } from './data/regions';
 import { distanceKm } from './data/geo';
 import { DESTINATION_BY_IATA, MOCK_AIRPORTS, type Destination, type HomeCity } from './data/places';
-import { CURRENCY_NAMES, CURRENCY_RATES, currencySymbol, formatAge, formatMoney, formatMonth } from './lib/format';
+import { formatAge, formatMoney, formatMonth } from './lib/format';
+import { refreshRates, useRates } from './lib/currencies';
 import type { SearchAnchor } from './lib/anchor';
 import {
   assignTiers, computeRows, fareOptions, SORTERS, tierForBin,
@@ -17,7 +18,8 @@ import { MapPanel } from './components/MapPanel';
 import { ResultsList, type EmptySuggestion, type ListStatus } from './components/ResultsList';
 import { SearchPanel } from './components/SearchPanel';
 import type { AirportCounts } from './components/OriginPicker';
-import { Dropdown, Icon } from './components/ui';
+import { Icon } from './components/ui';
+import { CurrencyPicker } from './components/CurrencyPicker';
 import { BrandMark } from './components/BrandMark';
 import { stateFromParams, urlForState } from './lib/urlState';
 
@@ -57,6 +59,9 @@ export function App() {
   const store = useStore();
   const { state: s, set } = store;
   const now = useNow();
+  // Re-render every price when live exchange rates arrive.
+  useRates();
+  useEffect(() => { void refreshRates(); }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') set({ popover: null }); };
@@ -159,19 +164,8 @@ export function App() {
           {usingMockData && <span className="mock-badge" title="Sample prices generated in your browser, not real fares.">demo data</span>}
         </div>
         <div className="grow" />
-        <Dropdown open={s.popover === 'currency'} onToggle={() => store.togglePopover('currency')} align="right" width={230}
-          triggerClassName="pill-button with-caret"
-          trigger={<>{s.currency} · {currencySymbol(s.currency)}<Icon name="expand_more" className="muted" /></>}>
-          <div className="option-list">
-            {Object.keys(CURRENCY_RATES).map(code => (
-              <button type="button" key={code} className={`option ${s.currency === code ? 'is-selected' : ''}`}
-                onClick={() => set({ currency: code, popover: null })}>
-                <span className="strong currency-code">{code}</span><span className="grow subtle-left">{CURRENCY_NAMES[code]}</span>
-                {s.currency === code && <Icon name="check" className="accent" />}
-              </button>
-            ))}
-          </div>
-        </Dropdown>
+        <CurrencyPicker value={s.currency} open={s.popover === 'currency'} onToggle={() => store.togglePopover('currency')}
+          onPick={code => set({ currency: code, popover: null })} />
       </header>
 
       <div className="search-area">
