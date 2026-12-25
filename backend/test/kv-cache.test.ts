@@ -36,11 +36,11 @@ test('an expired value is reloaded, and served stale when loading fails', async 
   await assert.rejects(cache.getOrLoad('a', async () => { throw new Error('down'); }));
 });
 
-test('concurrent misses share one load', async () => {
+test('concurrent misses each load, so one never waits on another request', async () => {
   const { kv } = fakeKv();
   const cache = new KvCache<number>({ kv, ttlMs: 1000, staleMs: 0 });
-  let loads = 0;
-  const load = async () => { loads++; await new Promise((r) => setTimeout(r, 10)); return 7; };
-  await Promise.all([cache.getOrLoad('a', load), cache.getOrLoad('a', load)]);
-  assert.equal(loads, 1);
+  // The first load never settles, as when a Worker request is cancelled mid-load.
+  const abandoned = cache.getOrLoad('a', () => new Promise<number>(() => {}));
+  assert.deepEqual(await cache.getOrLoad('a', async () => 7), { value: 7, cached: false, stale: false });
+  void abandoned;
 });

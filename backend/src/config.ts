@@ -75,9 +75,10 @@ export function createService(
     ttlMs: config.cache.ttlMinutes * 60_000,
     staleMs: config.cache.staleHours * 3_600_000,
   }),
+  { shareLoads = true }: { shareLoads?: boolean } = {},
 ): InboundService {
   return new InboundService(provider, {
     cache,
-    placesCache: new TtlCache<Place[]>({ maxEntries: 2000, ttlMs: 86_400_000, staleMs: 0 }),
+    placesCache: new TtlCache<Place[]>({ maxEntries: 2000, ttlMs: 86_400_000, staleMs: 0, shareLoads }),
   });
 }

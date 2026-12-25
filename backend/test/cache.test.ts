@@ -54,3 +54,10 @@ test('evicts the least recently used entry', async () => {
   assert.equal((await cache.getOrLoad('a', async () => 'reloaded')).value, 'a');
   assert.equal((await cache.getOrLoad('b', async () => 'reloaded')).value, 'reloaded');
 });
+
+test('with shareLoads off, a caller never waits on another caller\'s load', async () => {
+  const cache = new TtlCache<string>({ maxEntries: 10, ttlMs: 1000, staleMs: 0, shareLoads: false });
+  const abandoned = cache.getOrLoad('k', () => new Promise<string>(() => {}));
+  assert.equal((await cache.getOrLoad('k', async () => 'fresh')).value, 'fresh');
+  void abandoned;
+});
