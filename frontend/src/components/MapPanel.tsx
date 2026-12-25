@@ -3,6 +3,7 @@ import { MOCK_AIRPORTS, type HomeCity } from '../data/places';
 import { formatAge, formatDuration, formatMoney, km } from '../lib/format';
 import type { SearchAnchor } from '../lib/anchor';
 import { liveTickets } from '../lib/liveLinks';
+import { displayCurrency } from '../lib/currencies';
 import { STALE_ROW_HOURS, type BagChoice, type ResultRow, type Travellers } from '../lib/results';
 import type { Store } from '../state';
 import { ACCENT, TIERS } from '../theme';
@@ -101,7 +102,7 @@ export function MapPanel({ store, anchor, rows, status, legend, priceCaption }: 
         <RouteCard
           row={cardRow} focus={focus} pinned={cardId === selectedId && (!hoverId || hoverId === selectedId)}
           arrival={outbound ? cardRow.airport : { iata: anchor.iata, city: anchor.name }}
-          home={home} money={money} currency={s.currency} round={s.trip === 'round'} caption={priceCaption}
+          home={home} money={money} currency={displayCurrency(s.currency)} round={s.trip === 'round'} caption={priceCaption}
           bags={{ cabin: s.bagCabin, checked: s.bagChecked }}
           cabin={s.cabin} travellers={{ adults: s.adults, children: s.children, infants: s.infants }}
           onClose={() => set({ selectedId: null })}

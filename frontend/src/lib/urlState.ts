@@ -11,7 +11,7 @@ import type { AppState } from '../state';
 import { END_OF_SPAN, upcomingMonths } from '../state';
 import { DESTINATION_BY_IATA, HOME_BY_NAME, type Destination, type HomeCity } from '../data/places';
 import { COUNTRY_BY_CODE, countryCodeForName, normalizeRegions, REGION_BY_KEY } from '../data/regions';
-import { CURRENCY_RATES } from './format';
+import { isAcceptedCurrency } from './currencies';
 import { SORTERS } from './results';
 
 /** UI-only state that a shared link should not carry. */
@@ -47,7 +47,7 @@ const ALLOWED: Partial<Record<string, (value: string) => boolean>> = {
   returnDate: isIsoDate,
   stops: v => v === 'any' || v === '0' || v === '1',
   sort: v => v in SORTERS,
-  currency: v => v in CURRENCY_RATES,
+  currency: isAcceptedCurrency,
   mobileView: v => v === 'list' || v === 'map',
   'from.type': v => ['anywhere', 'region', 'country', 'near'].includes(v),
   // Checked item by item for list fields.

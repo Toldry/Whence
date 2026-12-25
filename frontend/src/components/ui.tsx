@@ -165,3 +165,6 @@ export function DualRange({ min, max, low, high, onChange, lowLabel, highLabel, 
     </div>
   );
 }
+
+/** True on devices with a mouse or trackpad, where focusing a search field won't pop up a keyboard. */
+export const hasFinePointer = () => typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: fine)').matches;

@@ -13,7 +13,7 @@ import {
   searchCountries, SUBREGIONS, SUBREGIONS_OF, summarizeNames, toggleRegion, type Country,
 } from '../data/regions';
 import type { AreaState, Store } from '../state';
-import { Dropdown, Icon, PrimaryButton } from './ui';
+import { Dropdown, Icon, PrimaryButton, hasFinePointer } from './ui';
 
 /** Places on the open side with fares, per country code; null before a search. */
 export type AirportCounts = Record<string, number> | null;
@@ -56,7 +56,6 @@ export function describeOrigin(from: AreaState): string {
 }
 
 /** Search boxes only grab focus where there is a mouse; on phones that would pop the keyboard over the list. */
-const hasFinePointer = () => typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: fine)').matches;
 
 export function OriginField({ store, matchCount, airportCounts, side = 'from' }: {
   store: Store; matchCount: number | null; airportCounts: AirportCounts; side?: AreaSide;

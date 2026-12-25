@@ -157,6 +157,9 @@ a.primary-button:hover { color: #fff; filter: brightness(.95); }
 .option-label { display: inline-flex; align-items: center; gap: 10px; }
 .option-rich { justify-content: flex-start; gap: 12px; padding: 9px 10px; }
 .currency-code { width: 38px; }
+.currency-body { gap: 6px; padding: 4px; }
+.currency-list { max-height: min(360px, 60vh); }
+.currency-note { padding: 6px 8px 2px; border-top: 1px solid var(--line); }
 .subtle-left { color: var(--ink-3); }
 .code-badge {
   font-size: 12.5px; font-weight: 700; letter-spacing: .04em; color: var(--ink-2);
