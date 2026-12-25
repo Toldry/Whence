@@ -56,17 +56,6 @@ export async function handleRequest(request: Request, service: InboundService, o
         const places = await service.searchPlaces(url.searchParams.get('q') ?? '', 10);
         return json(200, places, { 'Cache-Control': 'public, max-age=86400' });
       }
-      case '/api/airports/near': {
-        const lat = Number(url.searchParams.get('lat'));
-        const lon = Number(url.searchParams.get('lon'));
-        const radiusKm = Number(url.searchParams.get('radius_km') ?? 150);
-        const valid = url.searchParams.has('lat') && url.searchParams.has('lon')
-          && Number.isFinite(lat) && Number.isFinite(lon) && Number.isFinite(radiusKm)
-          && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 && radiusKm >= 0;
-        if (!valid) return json(400, errorBody('invalid_params', 'lat and lon are required; radius_km must be 0 or more'));
-        const airports = await service.nearbyAirports(lat, lon, radiusKm);
-        return json(200, airports, { 'Cache-Control': 'public, max-age=86400' });
-      }
       default:
         return json(404, errorBody('not_found', `No route for ${url.pathname}`));
     }

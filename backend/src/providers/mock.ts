@@ -1,6 +1,5 @@
 import type {
-  AirportInfo, Fare, FareProvider, InboundQuery, InboundResult, NearbyAirport, OutboundQuery, OutboundResult, Place,
-  TripQuery,
+  AirportInfo, Fare, FareProvider, InboundQuery, InboundResult, OutboundQuery, OutboundResult, Place, TripQuery,
 } from '../types.ts';
 import { baggageOf, LONG_HAUL_KM } from './baggage.ts';
 import { AIRLINE_POOL, AIRPORTS, COUNTRY_CODES, DESTINATIONS, LIS_FARES } from './mock-data.ts';
@@ -92,14 +91,6 @@ export class MockProvider implements FareProvider {
       if (matches && !places.has(item.iata)) places.set(item.iata, { ...describe(item), type: 'airport' });
     }
     return [...places.values()].slice(0, limit);
-  }
-
-  async nearbyAirports(lat: number, lon: number, radiusKm: number, limit: number): Promise<NearbyAirport[]> {
-    return PLACES
-      .map((place) => ({ ...describe(place), km: Math.round(distanceKm({ lat, lon }, place)) }))
-      .filter((airport) => airport.km <= radiusKm)
-      .sort((a, b) => a.km - b.km)
-      .slice(0, limit);
   }
 }
 

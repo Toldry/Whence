@@ -85,7 +85,6 @@ anything at startup. Re-run it now and then to pick up new airports.
 | `GET /api/inbound?destination=LIS&trip=round&date_mode=flex&month=2027-03&flex_kind=weekend` | Fares from every origin, per the contract |
 | `GET /api/outbound?origin=LYS&trip=round&date_mode=flex&month=2027-03&flex_kind=weekend` | The reverse: fares to every destination from one origin |
 | `GET /api/places?q=lis` | Destination autocomplete: `[{ iata, name, city, country, country_code, lat, lon, type }]` |
-| `GET /api/airports/near?lat=45.76&lon=4.84&radius_km=150` | Airports with flights near a point, nearest first, each with `km` |
 | `GET /api/health` | `{ ok, provider }` |
 
 Errors are `{ "error": { "code", "message" } }`: `invalid_params` (400),

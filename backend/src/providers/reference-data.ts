@@ -1,4 +1,4 @@
-import type { AirportInfo, NearbyAirport, Place } from '../types.ts';
+import type { AirportInfo, Place } from '../types.ts';
 
 // Airport, city, country and airline lookups. The data comes from Travelpayouts'
 // free reference files, slimmed by scripts/build-reference.ts into
@@ -133,17 +133,6 @@ export class ReferenceData {
     return null;
   }
 
-  /** Airports with scheduled flights within radiusKm of a point, nearest first. */
-  airportsNear(lat: number, lon: number, radiusKm: number, limit: number): NearbyAirport[] {
-    const near: NearbyAirport[] = [];
-    for (const airport of this.airportsByCode.values()) {
-      if (!airport.searchable) continue;
-      const km = distanceKm({ lat, lon }, airport);
-      if (km <= radiusKm) near.push({ ...this.describe(airport.code)!, km: Math.round(km) });
-    }
-    return near.sort((a, b) => a.km - b.km).slice(0, limit);
-  }
-
   /** Prefix search over codes, airport names and city names. */
   searchPlaces(term: string, limit: number): Place[] {
     const needle = term.toLowerCase();
@@ -170,13 +159,4 @@ export class ReferenceData {
       .filter((place) => !seen.has(place.iata) && seen.add(place.iata))
       .slice(0, limit);
   }
-}
-
-const EARTH_RADIUS_KM = 6371;
-
-function distanceKm(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {
-  const toRad = Math.PI / 180;
-  const h = Math.sin(((b.lat - a.lat) * toRad) / 2) ** 2
-    + Math.cos(a.lat * toRad) * Math.cos(b.lat * toRad) * Math.sin(((b.lon - a.lon) * toRad) / 2) ** 2;
-  return 2 * EARTH_RADIUS_KM * Math.asin(Math.sqrt(h));
 }

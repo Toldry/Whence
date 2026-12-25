@@ -1,7 +1,6 @@
 import { UpstreamError } from '../types.ts';
 import type {
-  AirportInfo, Fare, FareProvider, InboundQuery, InboundResult, NearbyAirport, OutboundQuery, OutboundResult, Place,
-  TripQuery,
+  AirportInfo, Fare, FareProvider, InboundQuery, InboundResult, OutboundQuery, OutboundResult, Place, TripQuery,
 } from '../types.ts';
 import type { ReferenceData } from './reference-data.ts';
 import { baggageOf, combineBaggage } from './baggage.ts';
@@ -157,11 +156,6 @@ export class TravelpayoutsProvider implements FareProvider {
   async searchPlaces(term: string, limit: number): Promise<Place[]> {
     await this.options.referenceData.ensureLoaded();
     return this.options.referenceData.searchPlaces(term, limit);
-  }
-
-  async nearbyAirports(lat: number, lon: number, radiusKm: number, limit: number): Promise<NearbyAirport[]> {
-    await this.options.referenceData.ensureLoaded();
-    return this.options.referenceData.airportsNear(lat, lon, radiusKm, limit);
   }
 
   /** Exposed for tests: turns raw rows from both endpoints into contract fares. */
