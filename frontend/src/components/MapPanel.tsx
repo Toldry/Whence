@@ -99,7 +99,7 @@ export function MapPanel({ store, anchor, rows, status, legend, priceCaption }: 
         <RouteCard
           row={cardRow} focus={focus} pinned={cardId === selectedId && (!hoverId || hoverId === selectedId)}
           arrival={outbound ? cardRow.airport : { iata: anchor.iata, city: anchor.name }}
-          home={home} money={money} round={s.trip === 'round'} caption={priceCaption}
+          home={home} money={money} currency={s.currency} round={s.trip === 'round'} caption={priceCaption}
           bags={{ cabin: s.bagCabin, checked: s.bagChecked }}
           onClose={() => set({ selectedId: null })}
         />
@@ -108,7 +108,7 @@ export function MapPanel({ store, anchor, rows, status, legend, priceCaption }: 
   );
 }
 
-function RouteCard({ row, focus, pinned, arrival, home, money, round, caption, bags, onClose }: {
+function RouteCard({ row, focus, pinned, arrival, home, money, currency, round, caption, bags, onClose }: {
   row: ResultRow;
   bags: BagChoice;
   focus: { x: number; y: number; w: number; h: number };
@@ -117,6 +117,8 @@ function RouteCard({ row, focus, pinned, arrival, home, money, round, caption, b
   arrival: { iata: string; city: string };
   home: HomeCity | null;
   money(v: number): string;
+  /** Selected currency code, passed on to the live price links. */
+  currency: string;
   round: boolean;
   caption: string;
   onClose(): void;
@@ -130,7 +132,7 @@ function RouteCard({ row, focus, pinned, arrival, home, money, round, caption, b
   const legScale = row.fare.price > 0 ? row.ticket / row.fare.price : 1;
   const bagged = row.bagCost > 0 || row.bagsUnpriced.length > 0;
   // One button per separate ticket, the flight from home included.
-  const tickets = liveTickets(row, home, arrival.iata);
+  const tickets = liveTickets(row, home, arrival.iata, currency);
   const estimatedHeight = (home ? 300 : 225) + 30 + (bagged ? 30 : 0) + (row.nonstopAlternative ? 20 : 0)
     + (pinned ? 50 * tickets.length : 0) + (legs.length ? 150 : 0);
   const clampX = (x: number) => Math.max(HALF_CARD, Math.min(focus.w - HALF_CARD, x));
